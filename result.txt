@@ -1,0 +1,4 @@
+Air-de-Hadrien:team74 hadrien$ ./main 1
+Scene loaded: 152 points.\
+Hash table loaded. Matching...\
+Scene matched with model 5 using basis (55, 5) with 20964 votes.
