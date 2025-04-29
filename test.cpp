@@ -294,7 +294,7 @@ hash_table build_TRS_hash(model& m, double bin_size) {
             }
         }
     }
-    return htable;
+    return htable; 
 }
 
 // ================================

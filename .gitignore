@@ -5,5 +5,5 @@ data_max/**
 data/**
 
 # Ignore py scripts
-*.py
+*.py 
 
