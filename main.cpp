@@ -13,6 +13,8 @@
 #include <nlohmann/json.hpp>
 using json = nlohmann::json;
 
+// Constants
+const int MAX_POINTS = 500;
 
 typedef struct {
     double x;
@@ -52,6 +54,7 @@ typedef std::unordered_map<bin_pair, hrow*> hash_table;
 // default value necessary? getter/setter perhaps?
 typedef std::map<vote_index, int> votes;
 
+
 void visualize_points(const cv::Mat& img, const model& m) {
     // Prepare image for display
     cv::Mat display_img;
@@ -72,7 +75,7 @@ void visualize_points(const cv::Mat& img, const model& m) {
     cv::destroyWindow("Image with Points");
 }
 
-model extract_features_from_bbox(const std::vector<double>& bbox, const std::string& image_path, int object_id = 0, int max_points = 500) {
+model extract_features_from_bbox(const std::vector<double>& bbox, const std::string& image_path, int object_id) {
     model result;
     result.model_id = object_id;
     result.points = nullptr;
@@ -109,16 +112,16 @@ model extract_features_from_bbox(const std::vector<double>& bbox, const std::str
 
     // Detect keypoints using SIFT with mask
     std::vector<cv::KeyPoint> keypoints;
-    cv::Ptr<cv::SIFT> sift = cv::SIFT::create(max_points * 2);
+    cv::Ptr<cv::SIFT> sift = cv::SIFT::create(MAX_POINTS * 2);
     sift->detect(img, keypoints, mask);
 
-    // Sort by response strength and keep top max_points
+    // Sort by response strength and keep top MAX_POINTS
     std::sort(keypoints.begin(), keypoints.end(), 
               [](const cv::KeyPoint& a, const cv::KeyPoint& b) {
                   return a.response > b.response;
               });
-    if ((int)keypoints.size() > max_points) {
-        keypoints.resize(max_points);
+    if ((int)keypoints.size() > MAX_POINTS) {
+        keypoints.resize(MAX_POINTS);
     }
 
     // Allocate and copy keypoints to result
@@ -134,7 +137,7 @@ model extract_features_from_bbox(const std::vector<double>& bbox, const std::str
     return result;
 }
 
-model extract_features_from_bbox_2(const std::vector<double>& bbox, const std::string& image_path, int object_id = 0, int max_points = 500) {
+model extract_features_from_bbox_2(const std::vector<double>& bbox, const std::string& image_path, int object_id) {
     model result;
     result.model_id = object_id;
     result.points = nullptr;
@@ -172,13 +175,13 @@ model extract_features_from_bbox_2(const std::vector<double>& bbox, const std::s
     // ---- SIFT detection ----
     std::vector<cv::KeyPoint> sift_kp;
     cv::Mat sift_desc;
-    cv::Ptr<cv::SIFT> sift = cv::SIFT::create(max_points * 3);
+    cv::Ptr<cv::SIFT> sift = cv::SIFT::create(MAX_POINTS * 3);
     sift->detectAndCompute(img, mask, sift_kp, sift_desc);
 
     // ---- ORB detection ----
     std::vector<cv::KeyPoint> orb_kp;
     cv::Mat orb_desc;
-    cv::Ptr<cv::ORB> orb = cv::ORB::create(max_points * 3);
+    cv::Ptr<cv::ORB> orb = cv::ORB::create(MAX_POINTS * 3);
     orb->detectAndCompute(img, mask, orb_kp, orb_desc);
 
     // ---- Merge by spatial proximity ----
@@ -199,8 +202,8 @@ model extract_features_from_bbox_2(const std::vector<double>& bbox, const std::s
                   return a.response > b.response;
               });
 
-    if ((int)merged_kp.size() > max_points) {
-        merged_kp.resize(max_points);
+    if ((int)merged_kp.size() > MAX_POINTS) {
+        merged_kp.resize(MAX_POINTS);
     }
 
     // Store final points in model
@@ -234,6 +237,9 @@ votes match_scene_TRS(point *scene_points, hash_table htable, double bin_size){
 int highlight_matches(point *model_pts, point *scene_pts, votes v){
 
 }
+
+
+
 // ====== Main =======
 int main() {
 
