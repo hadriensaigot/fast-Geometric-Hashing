@@ -1,0 +1,8 @@
+# Ignore all files in data_max, where alll images are stored
+data_max/**
+
+# Ignore all files in data where the selected images are stored
+data/**
+
+# Ignore the data selection script
+image_loading.py
