@@ -76,11 +76,17 @@ bool operator<(const hrow& a, const hrow& b) {
     return a.basis.j < b.basis.j;
 }
 
+<<<<<<< HEAD
 //typedef std::unordered_map<bin_pair, hrow*> hash_table;
 typedef std::unordered_map<bin_pair, std::vector<hrow>> hash_table;
 // default value necessary? getter/setter perhaps?
 typedef std::map<hrow, int> votes;
 
+=======
+typedef std::unordered_map<bin_pair, hrow*> hash_table;
+// default value necessary? getter/setter perhaps?
+typedef std::map<hrow, int> votes;
+>>>>>>> origin/main
 
 
 void visualize_points(const cv::Mat& img, const model& m) {
@@ -392,7 +398,72 @@ votes match_scene_TRS(point* scene_points, int m, hash_table& htable, double bin
     
     return vote_counter;
 }
+<<<<<<< HEAD
  
+=======
+
+// assuming your structs and typedefs already declared as you wrote
+
+bin_pair transform(point p1, point p2, point p) {
+    double dx = p2.x - p1.x;
+    double dy = p2.y - p1.y;
+    double len = hypot(dx, dy);
+
+    bin_pair result;
+    if (len < 1e-12) {
+        result.rx = result.ry = 0;
+        result.bin_size = -1.0;
+        return result;
+    }
+
+    double ux = dx / len;
+    double uy = dy / len;
+    double px = p.x - p1.x;
+    double py = p.y - p1.y;
+
+    result.rx = (px * ux + py * uy);
+    result.ry = (-px * uy + py * ux);
+    result.bin_size = len;
+
+    return result;
+}
+
+votes match_scene_TRS(point* scene_points, int m, hash_table& htable, double bin_size) {
+    votes vote_counter;
+
+    for (int i = 0; i < m; ++i) {
+        for (int j = 0; j < m; ++j) {
+            if (i == j) continue;
+
+            double dist = hypot(scene_points[j].x - scene_points[i].x,
+                                scene_points[j].y - scene_points[i].y);
+            if (dist < 1e-12) continue; // skip degenerate basis
+
+            for (int k = 0; k < m; ++k) {
+                if (k == i || k == j) continue;
+
+                bin_pair binned = transform(scene_points[i], scene_points[j], scene_points[k]);
+                if (binned.bin_size < 0) continue; // invalid transform
+
+                int uq = static_cast<int>(round(binned.rx / bin_size));
+                int vq = static_cast<int>(round(binned.ry / bin_size));
+
+                bin_pair quantized_bin = {static_cast<double>(uq), static_cast<double>(vq), bin_size};
+
+                auto it = htable.find(quantized_bin);
+                if (it != htable.end() && it->second != nullptr) {
+                    hrow* hr = it->second;
+                    vote_counter[*hr] += 1;
+                }
+            }
+        }
+    }
+
+    return vote_counter;
+}
+
+
+>>>>>>> origin/main
 int highlight_matches(point *model_pts, point *scene_pts, votes v){
     return 0;
 }
