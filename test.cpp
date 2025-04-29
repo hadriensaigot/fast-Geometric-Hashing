@@ -16,7 +16,7 @@ using json = nlohmann::json;
 namespace fs = std::filesystem;
 
 // ================================
-// Structs
+// Structs 
 // ================================
 
 // Basic 2D point structure
