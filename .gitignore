@@ -4,6 +4,17 @@ data_max/**
 # Ignore all files in data where the selected images are stored
 data/**
 
+# Ignore data_artificial
+data_artificial/**
+
+# Ignore also the zip files
+*.zip
+
 # Ignore py scripts
 *.py 
 
+# Ignore DS_Store
+.DS_Store
+
+# Ignore all files in .vscode
+.vscode/**
