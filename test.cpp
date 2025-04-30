@@ -387,7 +387,7 @@ int main(int argc, char** argv) {
 
     //Test image path
     std::string test_img_folder_path = "data/test/";
-    std::string test_img_name = "000000347630.jpg";
+    std::string test_img_name = "000000160529.jpg"; // needs to be copied from image folder to test folder
     std::string test_img_path = test_img_folder_path + test_img_name;
 
     //Hash path
@@ -401,7 +401,7 @@ int main(int argc, char** argv) {
 
     //Max points
     const int MAX_POINTS_Offline = 40;
-    const int MAX_POINTS_Online = 300;
+    const int MAX_POINTS_Online = 40;
 
     // Load annotations
     std::ifstream annot_file(annot_path);
