@@ -464,9 +464,71 @@ votes match_scene_TRS(point* scene_points, int m, hash_table& htable, double bin
 
 
 >>>>>>> origin/main
-int highlight_matches(point *model_pts, point *scene_pts, votes v){
-    return 0;
+int visualize_matches(point* model_pts,
+    int    n_model,
+    point* scene_pts,
+    int    n_scene,
+    votes& vote_counter,
+    double MATCH_THRESH = 0.2)
+{
+
+if (vote_counter.empty()) {
+std::cout << "No votes — no match found.\n";
+return 0;
 }
+auto best_it = vote_counter.begin();
+int best_count = best_it->second;
+for (auto it = vote_counter.begin(); it != vote_counter.end(); ++it) {
+if (it->second > best_count) {
+best_count = it->second;
+best_it = it;
+}
+}
+const vote_index& best = best_it->first;
+std::cout << "Best match: model_id=" << best.row.model_id
+<< ", model_basis=(" << best.row.basis.i << "," << best.row.basis.j << ")"
+<< ", scene_basis=(" << best.ij.i << "," << best.ij.j << ")"
+<< " with votes=" << best_count << "\n";
+
+int mb1 = best.row.basis.i, mb2 = best.row.basis.j;
+int sb1 = best.ij.i,     sb2 = best.ij.j;
+std::complex<double> M1(model_pts[mb1].x, model_pts[mb1].y),
+       M2(model_pts[mb2].x, model_pts[mb2].y),
+       S1(scene_pts[sb1].x, scene_pts[sb1].y),
+       S2(scene_pts[sb2].x, scene_pts[sb2].y);
+std::complex<double> M_centroid = (M1 + M2) / 2.0;
+std::complex<double> S_centroid = (S1 + S2) / 2.0;
+std::complex<double> A = (S2 - S1) / (M2 - M1);
+
+std::vector<point> transformed_model;
+transformed_model.reserve(n_model);
+
+for (int k = 0; k < n_model; ++k) {
+std::complex<double> Mk(model_pts[k].x, model_pts[k].y);
+std::complex<double> Sk = S_centroid + A * (Mk - M_centroid);
+transformed_model.push_back({Sk.real(), Sk.imag()});
+}
+
+int matched_count = 0;
+for (int i = 0; i < n_scene; ++i) {
+bool is_matched = false;
+double sx = scene_pts[i].x, sy = scene_pts[i].y;
+
+for (auto &mp : transformed_model) {
+double d = std::hypot(sx - mp.x, sy - mp.y);
+if (d < MATCH_THRESH) {
+is_matched = true;
+break;
+}
+}
+std::cout << " Scene Pt[" << i << "] = (" << sx << "," << sy << "): "
+<< (is_matched ? "MATCHED\n" : "unmatched\n");
+if (is_matched) ++matched_count;
+}
+
+return matched_count;
+}
+
 
 hash_table load_hash_table(const std::string& path, double bin_size) {
     hash_table htable;
