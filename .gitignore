@@ -7,6 +7,19 @@ data/**
 # Ignore data_artificial
 data_artificial/**
 
+#No jpeg files
+*.jpeg
+*.jpg 
+*.png
+*.gif
+*.bmp
+*.tiff
+*.ico
+*.webp
+
+#no json files
+*.json
+
 # Ignore also the zip files
 *.zip
 
