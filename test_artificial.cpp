@@ -36,8 +36,7 @@ typedef struct {
 
 // Structure to represent a model with its points and metadata
 typedef struct {
-    int model_id;    // Unique identifier for the object category
-    int view_id;     // Identifier for specific view/annotation
+    int model_id;    // Unique identifier for the object
     point* points;   // Array of feature points
     int len;         // Number of points
 } model;
@@ -274,7 +273,6 @@ void visualize_model(const model& m, int width, int height, const std::string& w
 model get_max_points(const model& m, int max_points) {
     model result;
     result.model_id = m.model_id;
-    result.view_id = m.view_id;
     result.len = max_points;
     result.points = new point[max_points];
 
@@ -532,7 +530,7 @@ int main(int argc, char** argv) {
     // Build category name lookup
     std::map<int, std::string> category_names;
     for (auto& [img_file, annots] : annotations.items()) {
-        int model_id = annots[0]["category_id"];
+        int model_id = annots[0]["id"];
         std::string category = annots[0]["category_name"];
         category_names[model_id] = category;
     }
@@ -554,8 +552,7 @@ int main(int argc, char** argv) {
             if (!fs::exists(img_path)) continue;
 
             auto& first_annot = annots[0];
-            int model_id = first_annot["category_id"];
-            int annotation_id = first_annot["id"];
+            int model_id = first_annot["id"];
             auto segmentation = first_annot["segmentation"].get<std::vector<std::vector<double>>>();
 
             // Assume only one polygon (first element)
@@ -564,7 +561,6 @@ int main(int argc, char** argv) {
 
             model m;
             m.model_id = model_id;
-            m.view_id = annotation_id;
             m.len = num_points;
             m.points = new point[num_points];
 
@@ -619,7 +615,6 @@ int main(int argc, char** argv) {
         int num_points = coords.size() / 2;
         model test_model;
         test_model.model_id = test_model_id;
-        test_model.view_id = test_annot_id;
         test_model.len = num_points;
         test_model.points = new point[num_points];
 
