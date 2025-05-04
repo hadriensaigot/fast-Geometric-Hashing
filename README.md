@@ -21,7 +21,9 @@ The data was extracted from the full COCO2017 train dataset and its correspondin
 ## Run file test.cpp
 
 - Compile code
- g++ -std=c++17 test.cpp -o test -I/usr/local/include/opencv4 -L/usr/local/lib -lopencv_core -lopencv_imgcodecs -lopencv_features2d -lopencv_imgproc -lopencv_highgui -lopencv_flann -lopencv_xfeatures2d
+g++ -std=c++17 -O3 test.cpp -o test -I/usr/local/include/opencv4 -L/usr/local/lib -lopencv_core -lopencv_imgcodecs -lopencv_features2d -lopencv_imgproc -lopencv_highgui -lopencv_flann -lopencv_xfeatures2d
+
+g++ -std=c++17 -O3 test_artificial.cpp -o test_artificial -I/usr/include/opencv4 -L/usr/local/lib -lopencv_core -lopencv_imgcodecs -lopencv_features2d -lopencv_imgproc -lopencv_highgui -lopencv_flann -lboost_serialization
 
 - Train hashes
 ./test offline 
