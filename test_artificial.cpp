@@ -67,7 +67,7 @@ typedef struct {
     }
 } indices;
 
-// Structure for hash table rows
+// Structure for hash table row entry
 typedef struct {
     int model_id;
     indices basis;
