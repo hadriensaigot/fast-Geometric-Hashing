@@ -150,6 +150,8 @@ point rotate_around(const point& p, const point& center, double angle_rad) {
 // ---------------------------
 
 void transform_model(model& m, double tx = 0.0, double ty = 0.0,double center_x = 0.0, double center_y = 0.0, double angle_rad = 0.0, double scaling = 1.0, bool flip_x = false, bool flip_y = false) {
+    point basis1 = {m.points[0].x, m.points[0].y};
+    point basis2 = {m.points[1].x, m.points[1].y};
     for (int i = 0; i < m.len; ++i) {
         point p = m.points[i];
 
@@ -163,8 +165,6 @@ void transform_model(model& m, double tx = 0.0, double ty = 0.0,double center_x 
         if (scaling != 1.0 ) {
             // Use first two points as basis if available
             if (m.len >= 2) {
-                point basis1 = m.points[0];
-                point basis2 = m.points[1];
                 p = scale_point_relative(p, basis1, basis2, scaling); // Assuming uniform scaling for now
             }
         }
