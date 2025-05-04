@@ -289,7 +289,7 @@ model get_max_points(const model& m, int max_points) {
 
     // Calculate stride to get evenly distributed points
     double stride = (double)m.len / max_points;
-    
+
     // Sample points at regular intervals
     for (int i = 0; i < max_points; i++) {
         int idx = (int)(i * stride);
@@ -310,15 +310,35 @@ model get_max_points(const model& m, int max_points) {
 
 // This creates pose-invariant coordinates for geometric hashing
 bin_pair transform(point p1, point p2, point p) {
-    double dx = p2.x - p1.x, dy = p2.y - p1.y;
-    double len = hypot(dx, dy);
+    // double dx = p2.x - p1.x, dy = p2.y - p1.y;
+    // double len = hypot(dx, dy);
+    // if (len < 1e-12) return {0, 0, -1.0};  // Invalid basis
+    // // Create unit vector for new coordinate system
+    // double ux = dx / len, uy = dy / len;
+    // // Transform point relative to basis
+    // double px = p.x - p1.x, py = p.y - p1.y;
+    // double rx = (px * ux + py * uy);        // x coordinate in new system
+    // double ry = (-px * uy + py * ux);       // y coordinate in new system
+
+    double mx = 0.5 * (p1.x + p2.x);
+    double my = 0.5 * (p1.y + p2.y);
+    double tx = p.x - mx;
+    double ty = p.y - my;
+    double dx = p2.x - p1.x;
+    double dy = p2.y - p1.y;
+    double len = std::hypot(dx, dy);
     if (len < 1e-12) return {0, 0, -1.0};  // Invalid basis
-    // Create unit vector for new coordinate system
-    double ux = dx / len, uy = dy / len;
-    // Transform point relative to basis
-    double px = p.x - p1.x, py = p.y - p1.y;
-    double rx = (px * ux + py * uy);        // x coordinate in new system
-    double ry = (-px * uy + py * ux);       // y coordinate in new system
+
+    double angle = std::atan2(dy, dx);
+    double cosA = std::cos(-angle);
+    double sinA = std::sin(-angle);
+
+    double rx = tx * cosA - ty * sinA;
+    double ry = tx * sinA + ty * cosA;
+    double sf = 2.0 / len;
+    rx *= sf;
+    ry *= sf;
+
     return {rx, ry, len};
 }
 
