@@ -12,8 +12,17 @@
 #include <algorithm>
 #include <filesystem>
 #include <nlohmann/json.hpp>
-using json = nlohmann::json; 
-namespace fs = std::filesystem; 
+#include <boost/archive/text_oarchive.hpp>
+#include <boost/archive/text_iarchive.hpp>
+#include <boost/serialization/map.hpp>
+#include <boost/serialization/vector.hpp>
+#include <boost/serialization/utility.hpp>
+#include <boost/serialization/unordered_map.hpp>
+#include <boost/serialization/serialization.hpp>
+#include <memory>
+
+using json = nlohmann::json;
+namespace fs = std::filesystem;
 
 // ================================
 // Structs 
@@ -35,27 +44,46 @@ typedef struct {
 
 // Structure for transformed coordinates and bin size
 typedef struct {
-    double rx;       
-    double ry;       
-    double bin_size; 
+    double rx;
+    double ry;
+    double bin_size;
+
+    template <class Archive>
+    void serialize(Archive &ar, const unsigned int version) {
+        ar &rx;
+        ar &ry;
+        ar &bin_size;
+    }
 } bin_pair;
 
 // Structure for point pair indices
 typedef struct {
-    int i;           
-    int j;           
+    int i;
+    int j;
+
+    template <class Archive>
+    void serialize(Archive &ar, const unsigned int version) {
+        ar &i;
+        ar &j;
+    }
 } indices;
 
-// Structure for hash table row entry
+// Structure for hash table rows
 typedef struct {
-    int model_id;    
-    indices basis;   
+    int model_id;
+    indices basis;
+
+    template <class Archive>
+    void serialize(Archive &ar, const unsigned int version) {
+        ar &model_id;
+        ar &basis;
+    }
 } hrow;
 
 // Structure for vote counting
 typedef struct {
-    hrow row;        
-    indices ij;      
+    hrow row;
+    indices ij;
 } vote_index;
 
 // ================================
@@ -369,6 +397,12 @@ void save_hash_to_file(const hash_table& htable, const std::string& path) {
     fs.release();
 }
 
+void save_hash_to_file_binary(const hash_table& htable, const std::string& path) {
+    std::ofstream ofs(path);
+    boost::archive::text_oarchive oa(ofs);
+    oa << htable;
+}
+
 // Load hash table from file
 hash_table load_hash_from_file(const std::string& path) {
     hash_table htable;
@@ -383,6 +417,14 @@ hash_table load_hash_from_file(const std::string& path) {
         htable[bp].push_back(row);
     }
     fs.release();
+    return htable;
+}
+
+hash_table load_hash_from_file_binary(const std::string& path) {
+    std::ifstream ifs(path);
+    boost::archive::text_iarchive ia(ifs);
+    hash_table htable;
+    ia >> htable;
     return htable;
 }
 
@@ -415,6 +457,7 @@ int main(int argc, char** argv) {
 
     //Hash path
     std::string hash_path = "master_hash.yml";
+    std::string hash_path_binary = "master_hash";
 
     // ================================
     // Parameters
@@ -522,7 +565,9 @@ int main(int argc, char** argv) {
             std::cout << "Processed image " << image_count << std::endl;
         }
         save_hash_to_file(master_hash, hash_path);
+        save_hash_to_file_binary(master_hash, hash_path_binary);
         std::cout << "Saved hash to " << hash_path << std::endl;
+        std::cout << "Saved binary hash to " << hash_path_binary << std::endl;
     }
 
     // ================================
@@ -535,8 +580,8 @@ int main(int argc, char** argv) {
             std::cerr << "Hash file not found." << std::endl;
             return 1;
         }
-        hash_table htable = load_hash_from_file(hash_path);
-    
+        hash_table htable = load_hash_from_file_binary(hash_path_binary);
+
 
         // Parse annotation data
         auto test_annot = annotations[test_img_name][0];
@@ -571,7 +616,7 @@ int main(int argc, char** argv) {
 
 
         // Apply all transformations to the test model
-         transform_model(test_model, tx, ty, center_x, center_y, angle, scale, flip_x, flip_y);
+        transform_model(test_model, tx, ty, center_x, center_y, angle, scale, flip_x, flip_y);
 
         // Visualize the points in the model
         visualize_model(test_model,width,height,"test_model_after_transform");
@@ -583,7 +628,7 @@ int main(int argc, char** argv) {
         for (auto& [vi, count] : v) {
             model_votes[vi.row.model_id] += count;
         }
-        
+
         // ================================
         // Print results and find winner
         // ================================
