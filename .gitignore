@@ -31,3 +31,6 @@ data_artificial/**
 
 # Ignore all files in .vscode
 .vscode/**
+
+# Emacs
+.dir-locals.el
