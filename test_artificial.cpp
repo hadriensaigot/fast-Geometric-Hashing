@@ -446,6 +446,14 @@ hash_table load_hash_from_file_binary(const std::string& path) {
     return htable;
 }
 
+
+
+
+
+
+
+
+
 // ================================
 // Main function
 // ================================
@@ -467,7 +475,7 @@ int main(int argc, char** argv) {
     //Base directory
     std::string base_dir = "data_artificical/";
     std::string image_dir = base_dir + "images/";
-    std::string annot_path = base_dir + "200_resampled_annotations.json";
+    std::string annot_path = base_dir + "200_annotations.json";
 
     //Test image path
     std::string test_img_name = "000000033625.jpg";
@@ -481,10 +489,10 @@ int main(int argc, char** argv) {
     // Parameters
     // ================================
     //Bin size
-    double bin_size = 0.01;
+    double bin_size = 0.0001;
 
     //Max points
-    const int MAX_POINTS_TRAIN=30;
+    const int MAX_POINTS_TRAIN=60;
     const int MAX_POINTS_TEST=100;
 
     //===============================================
@@ -503,18 +511,18 @@ int main(int argc, char** argv) {
     // Rotation: Rotate by 45 degrees (π/4 radians) clockwise
     //double angle = 0.0;  // No rotation
     //double angle = M_PI / 36.0;  // 5 degree rotation (pi/36 radians)
-    double angle = M_PI / 18.0;  // 10 degree rotation (pi/18 radians)
+    //double angle = M_PI / 18.0;  // 10 degree rotation (pi/18 radians)
     //double angle = M_PI / 12.0;  // 15 degree rotation (pi/12 radians)
     //double angle = M_PI / 9.0;   // 20 degree rotation (pi/9 radians)
     //double angle = M_PI / 7.2;   // 25 degree rotation (pi/7.2 radians)
-    //double angle = M_PI / 6.0;   // 30 degree rotation (pi/6 radians)
+    double angle = M_PI / 6.0;   // 30 degree rotation (pi/6 radians)
     //double angle = M_PI / 5.14;  // 35 degree rotation (pi/5.14 radians)
     //double angle = M_PI / 4.5;   // 40 degree rotation (pi/4.5 radians)
     //double angle = M_PI / 4.0;   // 45 degree rotation (pi/4 radians)
     //double angle = M_PI / 3.6;   // 50 degree rotation (pi/3.6 radians)
 
     // Scale: Make model scale_x wider and scale_y taller
-    double scale=1.0;
+    double scale=0.5;
 
     // Mirroring: Flip over Y-axis only
     bool flip_x = false;  // No flip over X-axis
@@ -547,9 +555,10 @@ int main(int argc, char** argv) {
         int image_count = 0;
 
         for (auto& [img_file, annots] : annotations.items()) {
-
-            std::string img_path = image_dir + img_file;
-            if (!fs::exists(img_path)) continue;
+            
+            //TODO: Remove this as now annotations are cleaned and should only contain annotations of images that exist
+            //std::string img_path = image_dir + img_file;
+            //if (!fs::exists(img_path)) continue;
 
             auto& first_annot = annots[0];
             int model_id = first_annot["id"];

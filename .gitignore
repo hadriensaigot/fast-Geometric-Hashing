@@ -4,8 +4,8 @@ data_max/**
 # Ignore all files in data where the selected images are stored
 data/**
 
-# Ignore data_artificial
-data_artificial/**
+# Ignore data_artificial/images content
+data_artificial/images/**
 
 #No jpeg files
 *.jpeg
@@ -16,6 +16,9 @@ data_artificial/**
 *.tiff
 *.ico
 *.webp
+
+# No zip files
+*.zip
 
 #no json files
 *.json
