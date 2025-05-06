@@ -478,7 +478,9 @@ int main(int argc, char** argv) {
     std::string annot_path = base_dir + "200_annotations.json";
 
     //Test image path
-    std::string test_img_name = "000000033625.jpg";
+    //std::string test_img_name = "000000033625.jpg"; //Model ID: 581737 (elephant)
+    //std::string test_img_name = "000000034170.jpg"; // Model ID: 599304 (giraffe)
+    std::string test_img_name = "000000090820.jpg"; // Model ID: 156815 (airplane)
     std::string test_img_path = image_dir + test_img_name;
 
     //Hash path
@@ -492,7 +494,7 @@ int main(int argc, char** argv) {
     double bin_size = 0.0001;
 
     //Max points
-    const int MAX_POINTS_TRAIN=60;
+    const int MAX_POINTS_TRAIN=30;
     const int MAX_POINTS_TEST=100;
 
     //===============================================
@@ -666,6 +668,7 @@ int main(int argc, char** argv) {
                 winning_model_id = model_id;
             }
         }
+
 
         if (winning_model_id != -1) {
             std::cout << "\nFinal winner is Model ID: " << winning_model_id 
