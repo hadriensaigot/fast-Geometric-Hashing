@@ -401,43 +401,14 @@ votes match_scene_TRS(point* scene_points, int m, hash_table& htable, double bin
 // Save and load hash table
 // ================================
 
-// Save hash table to file for persistence
-void save_hash_to_file(const hash_table& htable, const std::string& path) {
-    cv::FileStorage fs(path, cv::FileStorage::WRITE);
-    fs << "hash" << "[";
-    for (const auto& kv : htable) {
-        for (const auto& hr : kv.second) {
-            fs << "{" << "rx" << (int)kv.first.rx << "ry" << (int)kv.first.ry 
-               << "model_id" << hr->model_id << "i" << hr->basis.i << "j" << hr->basis.j << "}";
-        }
-    }
-    fs << "]";
-    fs.release();
-}
-
+// Save hash table to file for persistence (binary format)
 void save_hash_to_file_binary(const hash_table& htable, const std::string& path) {
     std::ofstream ofs(path);
     boost::archive::text_oarchive oa(ofs);
     oa << htable;
 }
 
-// Load hash table from file
-hash_table load_hash_from_file(const std::string& path) {
-    hash_table htable;
-    cv::FileStorage fs(path, cv::FileStorage::READ);
-    cv::FileNode n = fs["hash"];
-    for (auto it = n.begin(); it != n.end(); ++it) {
-        int rx, ry, model_id, i, j;
-        (*it)["rx"] >> rx; (*it)["ry"] >> ry;
-        (*it)["model_id"] >> model_id; (*it)["i"] >> i; (*it)["j"] >> j;
-        bin_pair bp = {(double)rx, (double)ry, 0.001};
-        hrow* row = new hrow{model_id, {i, j}};
-        htable[bp].push_back(row);
-    }
-    fs.release();
-    return htable;
-}
-
+// Load hash table from file (binary format) 
 hash_table load_hash_from_file_binary(const std::string& path) {
     std::ifstream ifs(path);
     boost::archive::text_iarchive ia(ifs);
@@ -448,9 +419,69 @@ hash_table load_hash_from_file_binary(const std::string& path) {
 
 
 
+// ================================
+// Process annotation
+// ================================
+model process_annotation(const json& annots) {
+    // Get first annotation and extract model ID
+    auto& first_annot = annots[0];
+    int model_id = first_annot["id"];
+
+    // Get segmentation coordinates
+    auto segmentation = first_annot["segmentation"].get<std::vector<std::vector<double>>>();
+    const std::vector<double>& coords = segmentation[0];  // Assume only one polygon
+    int num_points = coords.size() / 2;
+
+    // Create and populate model struct
+    model m;
+    m.model_id = model_id;
+    m.len = num_points;
+    m.points = new point[num_points];
+
+    // Extract x,y coordinates
+    for (int i = 0; i < num_points; ++i) {
+        m.points[i] = {
+            coords[2 * i],      // x coordinate
+            coords[2 * i + 1]   // y coordinate
+        };
+    }
+
+    return m;
+}
 
 
 
+
+// ================================
+// Process votes and find winner
+// ================================
+void process_votes_and_find_winner(const votes& v, const std::map<int, std::string>& category_names) {
+    
+    // Count votes per model and find winner
+    std::map<int, int> model_votes;
+    
+    for (auto& [vi, count] : v) {
+        model_votes[vi.row.model_id] += count;
+    }
+
+    // Print results and find winner
+    int max_votes = 0;
+    int winning_model_id = -1;
+    for (auto& [model_id, total_votes] : model_votes) {
+        std::string category = category_names.at(model_id);
+        std::cout << "Model ID: " << model_id << " (" << category << ") - Total votes: " << total_votes << std::endl;
+        if (total_votes > max_votes) {
+            max_votes = total_votes;
+            winning_model_id = model_id;
+        }
+    }
+
+    if (winning_model_id != -1) {
+        std::cout << "\nFinal winner is Model ID: " << winning_model_id 
+                  << " (" << category_names.at(winning_model_id) << ") with " 
+                  << max_votes << " votes" << std::endl;
+    }
+}
 
 
 
@@ -491,7 +522,7 @@ int main(int argc, char** argv) {
     // Parameters
     // ================================
     //Bin size
-    double bin_size = 0.0001;
+    double bin_size = 0.000001;
 
     //Max points
     const int MAX_POINTS_TRAIN=30;
@@ -507,17 +538,17 @@ int main(int argc, char** argv) {
     double ty = -20.0;
 
     // Center point for rotation
-    double center_x = 0.0;  // Center of image width
-    double center_y = 0.0; // Center of image height
+    double center_x = 6.0;  // Center of image 
+    double center_y = 6.0; // Center of image 
 
     // Rotation: Rotate by 45 degrees (π/4 radians) clockwise
     //double angle = 0.0;  // No rotation
     //double angle = M_PI / 36.0;  // 5 degree rotation (pi/36 radians)
     //double angle = M_PI / 18.0;  // 10 degree rotation (pi/18 radians)
-    //double angle = M_PI / 12.0;  // 15 degree rotation (pi/12 radians)
+    double angle = M_PI / 12.0;  // 15 degree rotation (pi/12 radians)
     //double angle = M_PI / 9.0;   // 20 degree rotation (pi/9 radians)
     //double angle = M_PI / 7.2;   // 25 degree rotation (pi/7.2 radians)
-    double angle = M_PI / 6.0;   // 30 degree rotation (pi/6 radians)
+    //double angle = M_PI / 6.0;   // 30 degree rotation (pi/6 radians)
     //double angle = M_PI / 5.14;  // 35 degree rotation (pi/5.14 radians)
     //double angle = M_PI / 4.5;   // 40 degree rotation (pi/4.5 radians)
     //double angle = M_PI / 4.0;   // 45 degree rotation (pi/4 radians)
@@ -545,96 +576,70 @@ int main(int argc, char** argv) {
         category_names[model_id] = category;
     }
 
+
     // ================================
     // Offline model building
     // ================================
 
     if (mode == "offline") {
-        // Build hash table from training images
-        hash_table master_hash;
 
-        // Count images processed
+        //TODO: Start the timer and perfroamnce measurement
+
+        // Initialize hash table, processed models and image count
+        hash_table master_hash;
+        std::vector<model> processed_models;
         int image_count = 0;
 
+        // First loop - Process points and get max points
         for (auto& [img_file, annots] : annotations.items()) {
-            
-            //TODO: Remove this as now annotations are cleaned and should only contain annotations of images that exist
-            //std::string img_path = image_dir + img_file;
-            //if (!fs::exists(img_path)) continue;
-
-            auto& first_annot = annots[0];
-            int model_id = first_annot["id"];
-            auto segmentation = first_annot["segmentation"].get<std::vector<std::vector<double>>>();
-
-            // Assume only one polygon (first element)
-            const std::vector<double>& coords = segmentation[0];
-            int num_points = coords.size() / 2;
-
-            model m;
-            m.model_id = model_id;
-            m.len = num_points;
-            m.points = new point[num_points];
-
-            for (int i = 0; i < num_points; ++i) {
-                m.points[i] = {coords[2 * i], coords[2 * i + 1]};
-            }
-
-            // Add a function that takes a model and returns a model with MAX_POINTS points
+            model m = process_annotation(annots);
             m = get_max_points(m, MAX_POINTS_TRAIN);
+            processed_models.push_back(m);
+        }
 
 
+        // Second loop - Build hash tables and merge
+        for (auto& m : processed_models) {
             hash_table small = build_TRS_hash(m, bin_size);
             for (auto& [key, val] : small)
                 master_hash[key].insert(master_hash[key].end(), val.begin(), val.end());
             delete[] m.points;
-
             image_count++;
             std::cout << "Processed image " << image_count << std::endl;
         }
-        save_hash_to_file(master_hash, hash_path);
+
+        //TODO: Stop the timer and print the performance
+
+        // Save hash table to file
         save_hash_to_file_binary(master_hash, hash_path_binary);
-        std::cout << "Saved hash to " << hash_path << std::endl;
         std::cout << "Saved binary hash to " << hash_path_binary << std::endl;
     }
+
 
     // ================================
     // Online model matching
     // ================================
 
     else if (mode == "online") {
+
         // Load hash table and match test image
-        if (!fs::exists(hash_path)) {
+        if (!fs::exists(hash_path_binary)) {
             std::cerr << "Hash file not found." << std::endl;
             return 1;
         }
         hash_table htable = load_hash_from_file_binary(hash_path_binary);
 
 
+        //TODO: Start the timer and perfroamnce measurement, for perfroamnce we should comment out the visualization
+
         // Parse annotation data
-        auto test_annot = annotations[test_img_name][0];
-        auto test_segmentation = test_annot["segmentation"].get<std::vector<std::vector<double>>>();
-        int test_model_id = test_annot["category_id"];
-        int test_annot_id = test_annot["id"];
-
-        int width = test_annot["width"];
-        int height = test_annot["height"];
-
-        // Flatten coordinates (assuming one polygon only)
-        const std::vector<double>& coords = test_segmentation[0];
-
-        // Allocate points
-        int num_points = coords.size() / 2;
-        model test_model;
-        test_model.model_id = test_model_id;
-        test_model.len = num_points;
-        test_model.points = new point[num_points];
-
-        for (int i = 0; i < num_points; ++i) {
-            test_model.points[i] = {coords[2 * i], coords[2 * i + 1]};
-        }
+        auto test_annot = annotations[test_img_name];
+        model test_model = process_annotation(test_annot);
+        int width = test_annot[0]["width"];
+        int height = test_annot[0]["height"];
 
 
-        // Add a function that takes a model and returns a model with MAX_POINTS points
+        // Max points
         test_model = get_max_points(test_model, MAX_POINTS_TEST);
 
         // Visualize the points in the model
@@ -649,32 +654,10 @@ int main(int argc, char** argv) {
 
         votes v = match_scene_TRS(test_model.points, test_model.len, htable, bin_size);
 
-        // Count votes per model and find winner
-        std::map<int, int> model_votes;
-        for (auto& [vi, count] : v) {
-            model_votes[vi.row.model_id] += count;
-        }
+        // Call function to process votes and find winner
+        process_votes_and_find_winner(v, category_names);
 
-        // ================================
-        // Print results and find winner
-        // ================================
-        int max_votes = 0;
-        int winning_model_id = -1;
-        for (auto& [model_id, total_votes] : model_votes) {
-            std::string category = category_names[model_id];
-            std::cout << "Model ID: " << model_id << " (" << category << ") - Total votes: " << total_votes << std::endl;
-            if (total_votes > max_votes) {
-                max_votes = total_votes;
-                winning_model_id = model_id;
-            }
-        }
-
-
-        if (winning_model_id != -1) {
-            std::cout << "\nFinal winner is Model ID: " << winning_model_id 
-                      << " (" << category_names[winning_model_id] << ") with " 
-                      << max_votes << " votes" << std::endl;
-        }
+        //TODO: Stop the timer and print the performance
     }
     return 0;
 }
