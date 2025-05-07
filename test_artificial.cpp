@@ -345,7 +345,8 @@ bin_pair transform(point p1, point p2, point p) {
 // ================================
 
 // This creates a pose-invariant representation for matching
-void build_TRS_hash(model& m, double bin_size, hash_table& htable) {
+hash_table build_TRS_hash(model& m, double bin_size) {
+    hash_table htable;
     // For each possible basis pair of points
     for (int i = 0; i < m.len; ++i) {
         for (int j = i + 1; j < m.len; ++j) {
@@ -363,6 +364,7 @@ void build_TRS_hash(model& m, double bin_size, hash_table& htable) {
             }
         }
     }
+    return htable; 
 }
 
 // ================================
@@ -580,8 +582,10 @@ int main(int argc, char** argv) {
             // Add a function that takes a model and returns a model with MAX_POINTS points
             m = get_max_points(m, MAX_POINTS_TRAIN);
 
-            build_TRS_hash(m, bin_size, master_hash);
 
+            hash_table small = build_TRS_hash(m, bin_size);
+            for (auto& [key, val] : small)
+                master_hash[key].insert(master_hash[key].end(), val.begin(), val.end());
             delete[] m.points;
 
             image_count++;
