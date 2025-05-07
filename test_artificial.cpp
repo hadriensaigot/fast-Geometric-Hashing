@@ -123,17 +123,6 @@ point scale_point_relative(const point& p, const point& basis1, const point& bas
 }
 
 
-point mirror_x(const point& p) {
-    return {p.x, -p.y};
-}
-
-point mirror_y(const point& p) {
-    return {-p.x, p.y};
-}
-
-point mirror_xy(const point& p) {
-    return {-p.x, -p.y};
-}
 point rotate_point(const point& p, double angle_rad) {
     return {p.x * cos(angle_rad) - p.y * sin(angle_rad), p.x * sin(angle_rad) + p.y * cos(angle_rad)};
 }
@@ -148,7 +137,7 @@ point rotate_around(const point& p, const point& center, double angle_rad) {
 // Model-level Transformation
 // ---------------------------
 
-void transform_model(model& m, double tx = 0.0, double ty = 0.0,double center_x = 0.0, double center_y = 0.0, double angle_rad = 0.0, double scaling = 1.0, bool flip_x = false, bool flip_y = false) {
+void transform_model(model& m, double tx = 0.0, double ty = 0.0,double center_x = 0.0, double center_y = 0.0, double angle_rad = 0.0, double scaling = 1.0) {
     point basis1 = {m.points[0].x, m.points[0].y};
     point basis2 = {m.points[1].x, m.points[1].y};
     for (int i = 0; i < m.len; ++i) {
@@ -167,11 +156,6 @@ void transform_model(model& m, double tx = 0.0, double ty = 0.0,double center_x 
                 p = scale_point_relative(p, basis1, basis2, scaling); // Assuming uniform scaling for now
             }
         }
-
-        // Mirror
-        if (flip_x && flip_y)      p = mirror_xy(p);
-        else if (flip_x)           p = mirror_x(p);
-        else if (flip_y)           p = mirror_y(p);
 
         m.points[i] = p;
     }
@@ -469,7 +453,7 @@ void process_votes_and_find_winner(const votes& v, const std::map<int, std::stri
     int winning_model_id = -1;
     for (auto& [model_id, total_votes] : model_votes) {
         std::string category = category_names.at(model_id);
-        std::cout << "Model ID: " << model_id << " (" << category << ") - Total votes: " << total_votes << std::endl;
+        //std::cout << "Model ID: " << model_id << " (" << category << ") - Total votes: " << total_votes << std::endl;
         if (total_votes > max_votes) {
             max_votes = total_votes;
             winning_model_id = model_id;
@@ -499,49 +483,35 @@ int main(int argc, char** argv) {
     //Mode
     std::string mode = argv[1];
 
-    // ================================
-    // Paths
-    // ================================
-    
-    //Base directory
+
+    // ===============================================
+    //Paths
+    // ===============================================
+    // File/Folder paths
     std::string base_dir = "data_artificical/";
     std::string image_dir = base_dir + "images/";
     std::string annot_path = base_dir + "200_annotations.json";
 
-    //Test image path
-    //std::string test_img_name = "000000033625.jpg"; //Model ID: 581737 (elephant)
-    //std::string test_img_name = "000000034170.jpg"; // Model ID: 599304 (giraffe)
-    std::string test_img_name = "000000090820.jpg"; // Model ID: 156815 (airplane)
-    std::string test_img_path = image_dir + test_img_name;
-
     //Hash path
-    std::string hash_path = "master_hash.yml";
     std::string hash_path_binary = "master_hash";
 
-    // ================================
-    // Parameters
-    // ================================
-    //Bin size
-    double bin_size = 0.000001;
+    // ===============================================
+    // Parameters    
+    // ===============================================
+    const int NUM_TEST_IMAGES=30;      //Number of images applied for testing/online matching
+    const int MAX_POINTS_TRAIN=70;     //Max points for training
+    const int MAX_POINTS_TEST=100;     //Max points for testing
+    double bin_size = 0.0001; //Bin size
 
-    //Max points
-    const int MAX_POINTS_TRAIN=30;
-    const int MAX_POINTS_TEST=100;
-
-    //===============================================
+    // ===============================================
     // Transformation parameters
-    //===============================================
+    // ===============================================
+    double tx = 30.0; // Translation: Move model by tx units left/right
+    double ty = -20.0; //Trasnlation: Move up/down by ty units
 
-    // Define transformation parameters:
-    // Translation: Move model by tx units right, ty units down
-    double tx = 30.0;
-    double ty = -20.0;
+    double center_x = 6.0;  // Center of rotation center
+    double center_y = 6.0; // Center of rotation center
 
-    // Center point for rotation
-    double center_x = 6.0;  // Center of image 
-    double center_y = 6.0; // Center of image 
-
-    // Rotation: Rotate by 45 degrees (π/4 radians) clockwise
     //double angle = 0.0;  // No rotation
     //double angle = M_PI / 36.0;  // 5 degree rotation (pi/36 radians)
     //double angle = M_PI / 18.0;  // 10 degree rotation (pi/18 radians)
@@ -554,16 +524,10 @@ int main(int argc, char** argv) {
     //double angle = M_PI / 4.0;   // 45 degree rotation (pi/4 radians)
     //double angle = M_PI / 3.6;   // 50 degree rotation (pi/3.6 radians)
 
-    // Scale: Make model scale_x wider and scale_y taller
-    double scale=0.5;
+    double scale=0.5;  //Scale
 
-    // Mirroring: Flip over Y-axis only
-    bool flip_x = false;  // No flip over X-axis
-    bool flip_y = false;   // Yes flip over Y-axis
+    // ===============================================
 
-
-
-    // Load annotations
     std::ifstream annot_file(annot_path);
     json annotations;
     annot_file >> annotations;
@@ -632,30 +596,44 @@ int main(int argc, char** argv) {
 
         //TODO: Start the timer and perfroamnce measurement, for perfroamnce we should comment out the visualization
 
-        // Parse annotation data
-        auto test_annot = annotations[test_img_name];
-        model test_model = process_annotation(test_annot);
-        int width = test_annot[0]["width"];
-        int height = test_annot[0]["height"];
 
+        // Process first num_test_images annotations
+        int count = 0;
+        for (auto& [img_file, test_annot] : annotations.items()) {
+            if (count >= NUM_TEST_IMAGES) break;
 
-        // Max points
-        test_model = get_max_points(test_model, MAX_POINTS_TEST);
+            //std::cout << "\nProcessing image " << img_file << " (" << count + 1 << "/10)" << std::endl;
 
-        // Visualize the points in the model
-        visualize_model(test_model,width,height,"test_model");
+            // Parse annotation data
+            model test_model = process_annotation(test_annot);
+            int width = test_annot[0]["width"];
+            int height = test_annot[0]["height"];
+            int model_id = test_annot[0]["id"];
 
+            // Max points
+            test_model = get_max_points(test_model, MAX_POINTS_TEST);
 
-        // Apply all transformations to the test model
-        transform_model(test_model, tx, ty, center_x, center_y, angle, scale, flip_x, flip_y);
+            // Visualize the points in the model
+            //visualize_model(test_model,width,height,"test_model");
 
-        // Visualize the points in the model
-        visualize_model(test_model,width,height,"test_model_after_transform");
+            // Apply all transformations to the test model
+            transform_model(test_model, tx, ty, center_x, center_y, angle, scale);
 
-        votes v = match_scene_TRS(test_model.points, test_model.len, htable, bin_size);
+            // Visualize the points in the model
+            //visualize_model(test_model,width,height,"test_model_after_transform");
 
-        // Call function to process votes and find winner
-        process_votes_and_find_winner(v, category_names);
+            votes v = match_scene_TRS(test_model.points, test_model.len, htable, bin_size);
+
+            // Call function to process votes and find winner
+            process_votes_and_find_winner(v, category_names);
+            
+            //print  model id
+            std::cout << "Ground truth Model ID: " << model_id << std::endl;
+
+            // Clean up
+            delete[] test_model.points;
+            count++;
+        }
 
         //TODO: Stop the timer and print the performance
     }
