@@ -1,3 +1,6 @@
+# binary hash table dump
+master_hash
+
 # Ignore all files in data_max, where alll images are stored
 data_max/**
 
@@ -20,8 +23,9 @@ data_artificial/images/**
 # No zip files
 *.zip
 
-#no json files
+#no json and yaml files
 *.json
+*.yml
 
 # Ignore also the zip files
 *.zip
