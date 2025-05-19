@@ -12,6 +12,8 @@
 #include <algorithm>
 #include <filesystem>
 #include <nlohmann/json.hpp>
+#include <boost/container_hash/hash.hpp>
+#include <boost/functional/hash.hpp>
 #include <boost/archive/text_oarchive.hpp>
 #include <boost/archive/text_iarchive.hpp>
 #include <boost/serialization/map.hpp>
@@ -19,6 +21,7 @@
 #include <boost/serialization/utility.hpp>
 #include <boost/serialization/unordered_map.hpp>
 #include <boost/serialization/serialization.hpp>
+#include <boost/unordered/unordered_flat_map.hpp>
 #include <memory>
 
 using json = nlohmann::json;
@@ -85,12 +88,56 @@ typedef struct {
     indices ij;
 } vote_index;
 
+
+namespace boost {
+
+    // for boost::unordered_flat_map
+    template<> struct hash<bin_pair> {
+        std::size_t operator()(const bin_pair& bp) const {
+            std::size_t seed = 0;
+            boost::hash_combine(seed, static_cast<int>(bp.rx));
+            boost::hash_combine(seed, static_cast<int>(bp.ry));
+            return seed;
+        }
+    };
+
+    namespace serialization {
+
+        template<class Archive, class Key, class T>
+        void save(Archive & ar, const boost::unordered_flat_map<Key, T> &map, const unsigned int version) {
+            size_t size = map.size();
+            ar & size;
+            for (const auto &item : map) {
+                ar & item;
+            }
+        }
+
+        template<class Archive, class Key, class T>
+        void load(Archive & ar, boost::unordered_flat_map<Key, T> &map, const unsigned int version) {
+            size_t size;
+            ar & size;
+            for (size_t i = 0; i < size; ++i) {
+                std::pair<Key, T> item;
+                ar & item;
+                map.insert(item);
+            }
+        }
+
+        template<class Archive, class Key, class T>
+        void serialize(Archive & ar, boost::unordered_flat_map<Key, T> &map, const unsigned int version) {
+            boost::serialization::split_free(ar, map, version);
+        }
+
+    }
+}
+
 // ================================
 // Data structures
 // ================================
 
 // Main data structures for geometric hashing
-typedef std::unordered_map<bin_pair, std::vector<hrow*>> hash_table;  // Hash table mapping transformed coords to model points
+// typedef std::unordered_map<bin_pair, std::vector<hrow*>> hash_table;  // Hash table mapping transformed coords to model points
+typedef boost::unordered_flat_map<bin_pair, std::vector<hrow*>> hash_table;  // Hash table mapping transformed coords to model points
 
 typedef std::map<vote_index, int> votes;  // Vote counter for matching
 
