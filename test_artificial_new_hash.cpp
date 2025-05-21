@@ -12,6 +12,8 @@
 #include <algorithm>
 #include <filesystem>
 #include <nlohmann/json.hpp>
+#include <boost/container_hash/hash.hpp>
+#include <boost/functional/hash.hpp>
 #include <boost/archive/text_oarchive.hpp>
 #include <boost/archive/text_iarchive.hpp>
 #include <boost/serialization/map.hpp>
@@ -19,10 +21,23 @@
 #include <boost/serialization/utility.hpp>
 #include <boost/serialization/unordered_map.hpp>
 #include <boost/serialization/serialization.hpp>
+#include <boost/unordered/unordered_flat_map.hpp>
 #include <memory>
+#include "tsc_x86.h"
+#include <immintrin.h>  // AVX2 intrinsics
 
 using json = nlohmann::json;
 namespace fs = std::filesystem;
+
+#if   OPT_LEVEL == 1
+  #define BUILD_TRS_HASH_OPT  build_TRS_hash_opt1
+#elif OPT_LEVEL == 2
+  #define BUILD_TRS_HASH_OPT  build_TRS_hash_opt2
+#elif OPT_LEVEL == 3
+  #define BUILD_TRS_HASH_OPT  build_TRS_hash_opt3
+#else
+  #define BUILD_TRS_HASH_OPT  build_TRS_hash
+#endif
 
 // ================================
 // Structs 
@@ -85,12 +100,56 @@ typedef struct {
     indices ij;
 } vote_index;
 
+
+namespace boost {
+
+    // for boost::unordered_flat_map
+    template<> struct hash<bin_pair> {
+        std::size_t operator()(const bin_pair& bp) const {
+            std::size_t seed = 0;
+            boost::hash_combine(seed, static_cast<int>(bp.rx));
+            boost::hash_combine(seed, static_cast<int>(bp.ry));
+            return seed;
+        }
+    };
+
+    namespace serialization {
+
+        template<class Archive, class Key, class T>
+        void save(Archive & ar, const boost::unordered_flat_map<Key, T> &map, const unsigned int version) {
+            size_t size = map.size();
+            ar & size;
+            for (const auto &item : map) {
+                ar & item;
+            }
+        }
+
+        template<class Archive, class Key, class T>
+        void load(Archive & ar, boost::unordered_flat_map<Key, T> &map, const unsigned int version) {
+            size_t size;
+            ar & size;
+            for (size_t i = 0; i < size; ++i) {
+                std::pair<Key, T> item;
+                ar & item;
+                map.insert(item);
+            }
+        }
+
+        template<class Archive, class Key, class T>
+        void serialize(Archive & ar, boost::unordered_flat_map<Key, T> &map, const unsigned int version) {
+            boost::serialization::split_free(ar, map, version);
+        }
+
+    }
+}
+
 // ================================
 // Data structures
 // ================================
 
 // Main data structures for geometric hashing
-typedef std::unordered_map<bin_pair, std::vector<hrow*>> hash_table;  // Hash table mapping transformed coords to model points
+// typedef std::unordered_map<bin_pair, std::vector<hrow*>> hash_table;  // Hash table mapping transformed coords to model points
+typedef boost::unordered_flat_map<bin_pair, std::vector<hrow*>> hash_table;  // Hash table mapping transformed coords to model points
 
 typedef std::map<vote_index, int> votes;  // Vote counter for matching
 
@@ -324,6 +383,7 @@ bin_pair transform(point p1, point p2, point p) {
     return {rx, ry, len};
 }
 
+
 // ================================
 // Build geometric hash table
 // ================================
@@ -349,6 +409,225 @@ hash_table build_TRS_hash(model& m, double bin_size) {
         }
     }
     return htable; 
+}
+
+hash_table build_TRS_hash_opt1(model& m, double bin_size) {
+    hash_table htable;
+    const double inv_bin_size = 1.0 / bin_size;  // Strength reduction
+
+    for (int i = 0; i < m.len; ++i) {
+        for (int j = i + 1; j < m.len; ++j) {
+            const point& p1 = m.points[i];  // Avoid copy
+            const point& p2 = m.points[j];
+
+            // Precompute loop-invariant terms
+            const double dx = p2.x - p1.x;
+            const double dy = p2.y - p1.y;
+            const double len = std::hypot(dx, dy);
+            if (len < 1e-12) continue;  // Early exit for invalid basis
+
+            const double angle = std::atan2(dy, dx);
+            const double cosA = std::cos(-angle);
+            const double sinA = std::sin(-angle);
+            const double mx = 0.5 * (p1.x + p2.x);
+            const double my = 0.5 * (p1.y + p2.y);
+            const double scale_factor = 2.0 / len;  // Precompute
+
+            for (int k = 0; k < m.len; ++k) {
+                if (k == i || k == j) continue;
+
+                const point& p = m.points[k];  // Avoid copy
+                const double tx = p.x - mx;
+                const double ty = p.y - my;
+
+                // Inlined transform (no function call overhead)
+                double rx = tx * cosA - ty * sinA;
+                double ry = tx * sinA + ty * cosA;
+                rx *= scale_factor;
+                ry *= scale_factor;
+
+                // Quantization using precomputed inv_bin_size
+                const int uq = static_cast<int>(std::round(rx * inv_bin_size));
+                const int vq = static_cast<int>(std::round(ry * inv_bin_size));
+                bin_pair quantized_bin = {(double)uq, (double)vq, bin_size};
+
+                hrow* entry = new hrow{m.model_id, {i, j}};
+                htable[quantized_bin].push_back(entry);
+            }
+        }
+    }
+    return htable;
+}
+
+hash_table build_TRS_hash_opt2(model& m, double bin_size) {
+    hash_table htable;
+    const double inv_bin_size = 1.0 / bin_size;
+    
+    // Pre-allocate memory for points to improve cache locality
+    std::vector<double> x_coords(m.len);
+    std::vector<double> y_coords(m.len);
+    for (int i = 0; i < m.len; ++i) {
+        x_coords[i] = m.points[i].x;
+        y_coords[i] = m.points[i].y;
+    }
+
+    // Pre-allocate memory for htable entries
+    const size_t expected_entries = m.len * (m.len - 1) * (m.len - 2);
+    htable.reserve(expected_entries / 100); // heuristic
+
+    for (int i = 0; i < m.len; ++i) {
+        const double p1_x = x_coords[i];
+        const double p1_y = y_coords[i];
+        
+        // Process j loop in forward direction for better locality
+        for (int j = i + 1; j < m.len; ++j) {
+            const double p2_x = x_coords[j];
+            const double p2_y = y_coords[j];
+
+            // Precompute loop-invariant terms
+            const double dx = p2_x - p1_x;
+            const double dy = p2_y - p1_y;
+            const double len = std::hypot(dx, dy);
+            if (len < 1e-12) continue;
+
+            const double angle = std::atan2(dy, dx);
+            const double cosA = std::cos(-angle);
+            const double sinA = std::sin(-angle);
+            const double mx = 0.5 * (p1_x + p2_x);
+            const double my = 0.5 * (p1_y + p2_y);
+            const double scale_factor = 2.0 / len;
+
+            // Process k loop with prefetching hint
+            for (int k = 0; k < m.len; ++k) {
+                if (k == i || k == j) continue;
+                
+                // Prefetch next point
+                if (k + 1 < m.len && k + 1 != i && k + 1 != j) {
+                    __builtin_prefetch(&x_coords[k+1], 0, 1);
+                    __builtin_prefetch(&y_coords[k+1], 0, 1);
+                }
+
+                const double tx = x_coords[k] - mx;
+                const double ty = y_coords[k] - my;
+
+                double rx = tx * cosA - ty * sinA;
+                double ry = tx * sinA + ty * cosA;
+                rx *= scale_factor;
+                ry *= scale_factor;
+
+                const int uq = static_cast<int>(std::round(rx * inv_bin_size));
+                const int vq = static_cast<int>(std::round(ry * inv_bin_size));
+                bin_pair quantized_bin = {(double)uq, (double)vq, bin_size};
+
+                hrow* entry = new hrow{m.model_id, {i, j}};
+                htable[quantized_bin].push_back(entry);
+            }
+        }
+    }
+    return htable;
+}
+
+hash_table build_TRS_hash_opt3(model& m, double bin_size) {
+    hash_table htable;
+    const double inv_bin_size = 1.0 / bin_size;
+    
+    // Convert to SoA for SIMD processing
+    std::vector<double> x_coords(m.len);
+    std::vector<double> y_coords(m.len);
+    for (int i = 0; i < m.len; ++i) {
+        x_coords[i] = m.points[i].x;
+        y_coords[i] = m.points[i].y;
+    }
+
+    // Process 4 points at a time using AVX2
+    const int vec_size = 4;
+    const int aligned_len = m.len - (m.len % vec_size);
+
+    for (int i = 0; i < m.len; ++i) {
+        const double p1_x = x_coords[i];
+        const double p1_y = y_coords[i];
+        
+        for (int j = i + 1; j < m.len; ++j) {
+            const double p2_x = x_coords[j];
+            const double p2_y = y_coords[j];
+
+            // Precompute loop-invariant terms
+            const double dx = p2_x - p1_x;
+            const double dy = p2_y - p1_y;
+            const double len = std::hypot(dx, dy);
+            if (len < 1e-12) continue;
+
+            const double angle = std::atan2(dy, dx);
+            const double cosA = std::cos(-angle);
+            const double sinA = std::sin(-angle);
+            const double mx = 0.5 * (p1_x + p2_x);
+            const double my = 0.5 * (p1_y + p2_y);
+            const double scale_factor = 2.0 / len;
+
+            // Process vectorizable portion
+            int k;
+            for (k = 0; k < aligned_len; k += vec_size) {
+                if (k == i || k == j || 
+                    k+1 == i || k+1 == j || 
+                    k+2 == i || k+2 == j || 
+                    k+3 == i || k+3 == j) {
+                    continue; // Skip basis points (non-vectorizable case)
+                }
+
+                // Load 4 points at a time
+                __m256d tx = _mm256_sub_pd(_mm256_loadu_pd(&x_coords[k]), _mm256_set1_pd(mx));
+                __m256d ty = _mm256_sub_pd(_mm256_loadu_pd(&y_coords[k]), _mm256_set1_pd(my));
+                
+                // Compute rx and ry using SIMD
+                __m256d rx = _mm256_sub_pd(
+                    _mm256_mul_pd(tx, _mm256_set1_pd(cosA)),
+                    _mm256_mul_pd(ty, _mm256_set1_pd(sinA))
+                );
+                __m256d ry = _mm256_add_pd(
+                    _mm256_mul_pd(tx, _mm256_set1_pd(sinA)),
+                    _mm256_mul_pd(ty, _mm256_set1_pd(cosA))
+                );
+                
+                // Apply scaling
+                rx = _mm256_mul_pd(rx, _mm256_set1_pd(scale_factor));
+                ry = _mm256_mul_pd(ry, _mm256_set1_pd(scale_factor));
+                
+                // Quantize (need to do this serially)
+                double rx_arr[4], ry_arr[4];
+                _mm256_storeu_pd(rx_arr, rx);
+                _mm256_storeu_pd(ry_arr, ry);
+                
+                for (int v = 0; v < vec_size; v++) {
+                    const int uq = static_cast<int>(std::round(rx_arr[v] * inv_bin_size));
+                    const int vq = static_cast<int>(std::round(ry_arr[v] * inv_bin_size));
+                    bin_pair quantized_bin = {(double)uq, (double)vq, bin_size};
+                    hrow* entry = new hrow{m.model_id, {i, j}};
+                    htable[quantized_bin].push_back(entry);
+                }
+            }
+
+            // Process remaining points serially
+            for (; k < m.len; k++) {
+                if (k == i || k == j) continue;
+                
+                const double tx = x_coords[k] - mx;
+                const double ty = y_coords[k] - my;
+
+                double rx = tx * cosA - ty * sinA;
+                double ry = tx * sinA + ty * cosA;
+                rx *= scale_factor;
+                ry *= scale_factor;
+
+                const int uq = static_cast<int>(std::round(rx * inv_bin_size));
+                const int vq = static_cast<int>(std::round(ry * inv_bin_size));
+                bin_pair quantized_bin = {(double)uq, (double)vq, bin_size};
+
+                hrow* entry = new hrow{m.model_id, {i, j}};
+                htable[quantized_bin].push_back(entry);
+            }
+        }
+    }
+    return htable;
 }
 
 // ================================
@@ -561,10 +840,17 @@ int main(int argc, char** argv) {
             processed_models.push_back(m);
         }
 
+        // ===============================================
+        //Start Maximilan 
+        // ===============================================
+
+
+        init_tsc();  // Optional, safe to call before timing
+        myInt64 start = start_tsc();
 
         // Second loop - Build hash tables and merge
         for (auto& m : processed_models) {
-            hash_table small = build_TRS_hash(m, bin_size);
+            hash_table small = BUILD_TRS_HASH_OPT(m, bin_size);
             for (auto& [key, val] : small)
                 master_hash[key].insert(master_hash[key].end(), val.begin(), val.end());
             delete[] m.points;
@@ -572,11 +858,13 @@ int main(int argc, char** argv) {
             std::cout << "Processed image " << image_count << std::endl;
         }
 
+        myInt64 cycles = stop_tsc(start);
+        std::cout << "Cycles for build_TRS_hash_... : " << cycles << std::endl;  
         //TODO: Stop the timer and print the performance
 
         // Save hash table to file
-        save_hash_to_file_binary(master_hash, hash_path_binary);
-        std::cout << "Saved binary hash to " << hash_path_binary << std::endl;
+        //save_hash_to_file_binary(master_hash, hash_path_binary);
+        //std::cout << "Saved binary hash to " << hash_path_binary << std::endl;
     }
 
 
@@ -592,6 +880,8 @@ int main(int argc, char** argv) {
             return 1;
         }
         hash_table htable = load_hash_from_file_binary(hash_path_binary);
+
+        std::cout << "Hash table loaded successfully from " << hash_path_binary << std::endl;
 
 
         //TODO: Start the timer and perfroamnce measurement, for perfroamnce we should comment out the visualization
@@ -639,3 +929,4 @@ int main(int argc, char** argv) {
     }
     return 0;
 }
+ 
