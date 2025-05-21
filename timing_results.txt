@@ -1,0 +1,62 @@
+
+Processing image 000000000025.jpg (1/5)
+Original match_scene_TRS took 2.09729 seconds
+Optimized match_scene_TRS took 1.08819 seconds
+match_scene_TRS outputs differ!
+
+Final winner is Model ID: 598548 (giraffe) with 165318 votes
+Original process_votes_and_find_winner took 0.0419841 seconds
+
+Final winner is Model ID: 598548 (giraffe) with 165154 votes
+Optimized process_votes_and_find_winner took 0.0447904 seconds
+Ground truth Model ID: 598548
+
+Processing image 000000000081.jpg (2/5)
+Original match_scene_TRS took 1.61525 seconds
+Optimized match_scene_TRS took 0.919276 seconds
+match_scene_TRS outputs differ!
+
+Final winner is Model ID: 159757 (airplane) with 165486 votes
+Original process_votes_and_find_winner took 0.0491191 seconds
+
+Final winner is Model ID: 159757 (airplane) with 165328 votes
+Optimized process_votes_and_find_winner took 0.0546836 seconds
+Ground truth Model ID: 159757
+
+Processing image 000000001282.jpg (3/5)
+Original match_scene_TRS took 1.77433 seconds
+Optimized match_scene_TRS took 0.910662 seconds
+match_scene_TRS outputs differ!
+
+Final winner is Model ID: 594880 (giraffe) with 166124 votes
+Original process_votes_and_find_winner took 0.0559782 seconds
+
+Final winner is Model ID: 594880 (giraffe) with 165826 votes
+Optimized process_votes_and_find_winner took 0.0539629 seconds
+Ground truth Model ID: 594880
+
+Processing image 000000002280.jpg (4/5)
+Original match_scene_TRS took 11.422 seconds
+Optimized match_scene_TRS took 7.20919 seconds
+match_scene_TRS outputs differ!
+
+Final winner is Model ID: 157103 (airplane) with 341038 votes
+Original process_votes_and_find_winner took 0.760883 seconds
+
+Final winner is Model ID: 157103 (airplane) with 332122 votes
+Optimized process_votes_and_find_winner took 0.980917 seconds
+Ground truth Model ID: 157103
+
+Processing image 000000003668.jpg (5/5)
+Original match_scene_TRS took 2.9189 seconds
+Optimized match_scene_TRS took 2.1058 seconds
+match_scene_TRS outputs differ!
+
+Final winner is Model ID: 581691 (elephant) with 198157 votes
+Original process_votes_and_find_winner took 0.185906 seconds
+
+Final winner is Model ID: 581691 (elephant) with 194389 votes
+Optimized process_votes_and_find_winner took 0.169705 seconds
+Ground truth Model ID: 581691
+nd_winner took 0.169705 seconds
+Ground truth Model ID: 581691
