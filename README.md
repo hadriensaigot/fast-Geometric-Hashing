@@ -97,16 +97,39 @@ The `visualize_model` function illustrates geometric hashing by showing original
 
 ## Compile and run
 
-**Example for hashing.cpp**
+### For complete run (including final implementation main)
 
 Compile
 
-g++ -std=c++17 -O2 -mavx hashing.cpp 
--DOPT_LEVEL=3 
--I/usr/local/include/opencv4 -L/usr/local/lib 
--lopencv_core -lopencv_imgproc -lopencv_highgui -lopencv_features2d 
--lboost_serialization 
--o test
+g++ -std=c++17 -O2  -mavx -mfma main.cpp \
+  -DOPT_LEVEL=4 \
+  -I/usr/local/include/opencv4 -L/usr/local/lib \
+  -lopencv_core -lopencv_imgproc -lopencv_highgui -lopencv_features2d \
+  -lboost_serialization \
+  -o test
+
+Different Optimization level
+
+-DOPT_LEVEL=0 \
+-DOPT_LEVEL=1 \
+-DOPT_LEVEL=2 \
+-DOPT_LEVEL=3 \
+-DOPT_LEVEL=4 \
+
+Complete run
+
+./test
+
+### For files with seperate offline and online phase
+
+Compile
+
+g++ -std=c++17 -O2  -mavx -mfma hashing.cpp \
+  -DOPT_LEVEL=4 \
+  -I/usr/local/include/opencv4 -L/usr/local/lib \
+  -lopencv_core -lopencv_imgproc -lopencv_highgui -lopencv_features2d \
+  -lboost_serialization \
+  -o test
 
 Different Optimization level
 
