@@ -20,11 +20,6 @@
 #include <boost/serialization/unordered_map.hpp>
 #include <boost/serialization/serialization.hpp>
 #include <memory>
-#include "tsc_x86.h"
-#include <cmath>
-#include <iostream>
-#include <cstdlib>
-#include <ctime>
 
 using json = nlohmann::json;
 namespace fs = std::filesystem;
@@ -40,17 +35,11 @@ typedef struct {
 } point;
 
 // Structure to represent a model with its points and metadata
-//typedef struct {
-  //  int model_id;    // Unique identifier for the object
-  //  point* points;   // Array of feature points
-  //  int len;         // Number of points
-//} model;
-
 typedef struct {
-    int model_id;                  // Unique ID
-    std::vector<point> points;     // Automatically managed array
+    int model_id;    // Unique identifier for the object
+    point* points;   // Array of feature points
+    int len;         // Number of points
 } model;
-
 
 // Structure for transformed coordinates and bin size
 typedef struct {
@@ -144,19 +133,18 @@ point rotate_around(const point& p, const point& center, double angle_rad) {
     return {rotated.x + center.x, rotated.y + center.y};
 }
 
-
 // ---------------------------
 // Model-level Transformation
 // ---------------------------
- /*
+
 void transform_model(model& m, double tx = 0.0, double ty = 0.0,double center_x = 0.0, double center_y = 0.0, double angle_rad = 0.0, double scaling = 1.0) {
     point basis1 = {m.points[0].x, m.points[0].y};
     point basis2 = {m.points[1].x, m.points[1].y};
-    for (int i = 0; i < m.points.size(); ++i) {
+    for (int i = 0; i < m.len; ++i) {
         point p = m.points[i];
 
         // Translate
-        if (tx != 0.0 || ty != 0.0) p = p.x + tx, p.y + ty,
+        if (tx != 0.0 || ty != 0.0) p = translate_point(p, tx, ty);
 
         // Rotate
         if (angle_rad != 0.0) p = rotate_around(p, {center_x, center_y}, angle_rad);
@@ -164,60 +152,14 @@ void transform_model(model& m, double tx = 0.0, double ty = 0.0,double center_x 
         // Scale relative to basis points
         if (scaling != 1.0 ) {
             // Use first two points as basis if available
-            if (m.points.size() >= 2) {
+            if (m.len >= 2) {
                 p = scale_point_relative(p, basis1, basis2, scaling); // Assuming uniform scaling for now
             }
         }
 
         m.points[i] = p;
     }
-}*/
-
-void transform_model(model& m, double tx = 0.0, double ty = 0.0,
-                     double center_x = 0.0, double center_y = 0.0,
-                     double angle_rad = 0.0, double scaling = 1.0) {
-
-    bool do_translate = (tx != 0.0 || ty != 0.0);
-    bool do_rotate = (angle_rad != 0.0);
-    bool do_scale = (scaling != 1.0 && m.points.size() >= 2);
-
-    point basis1, basis2;
-    if (do_scale) {
-        basis1 = m.points[0];
-        basis2 = m.points[1];
-    }
-
-    double cos_angle = std::cos(angle_rad);
-    double sin_angle = std::sin(angle_rad);
-
-    for (auto& p : m.points) {
-        double x = p.x;
-        double y = p.y;
-
-        // Translate
-        if (do_translate) {
-            x += tx;
-            y += ty;
-        }
-
-        // Rotate around center
-        if (do_rotate) {
-            x = (x - center_x) * cos_angle - (y - center_y) * sin_angle + center_x;
-            y = (x - center_x) * sin_angle + (y - center_y) * cos_angle + center_y;
-        }
-
-        // Scale relative to midpoint of basis points
-        if (do_scale) {
-            x = (x - 0.5 * (basis1.x + basis2.x)) * scaling + 0.5 * (basis1.x + basis2.x);
-            y = (y - 0.5 * (basis1.y + basis2.y)) * scaling + 0.5 * (basis1.y + basis2.y);
-        }
-
-        // Write back to point
-        p.x = x;
-        p.y = y;
-    }
 }
-
 
 
 
@@ -286,7 +228,7 @@ void visualize_model(const model& m, int width, int height, const std::string& w
     cv::rectangle(canvas, cv::Point(0, 0), cv::Point(width - 1, height - 1), black, 2);
 
     // Draw points and lines
-    for (int i = 0; i < m.points.size(); ++i) {
+    for (int i = 0; i < m.len; ++i) {
         point pt = m.points[i];
         cv::Point cv_pt((int)pt.x, (int)pt.y);
         cv::circle(canvas, cv_pt, radius, blue, cv::FILLED);
@@ -298,9 +240,9 @@ void visualize_model(const model& m, int width, int height, const std::string& w
     }
 
     // Optionally close the shape
-    if (m.points.size() > 1) {
+    if (m.len > 1) {
         point first = m.points[0];
-        point last = m.points[m.points.size() - 1];
+        point last = m.points[m.len - 1];
         cv::line(canvas, cv::Point((int)last.x, (int)last.y), cv::Point((int)first.x, (int)first.y), blue, thickness);
     }
 
@@ -315,32 +257,32 @@ void visualize_model(const model& m, int width, int height, const std::string& w
 model get_max_points(const model& m, int max_points) {
     model result;
     result.model_id = m.model_id;
-
-    int input_len = m.points.size();
+    result.len = max_points;
+    result.points = new point[max_points];
 
     // If we already have fewer points than max_points, just copy them
-    if (input_len <= max_points) {
-        result.points = m.points;  // vector copy
+    if (m.len <= max_points) {
+        result.len = m.len;
+        for (int i = 0; i < m.len; i++) {
+            result.points[i] = m.points[i];
+        }
         return result;
     }
 
-    //result.points.resize(max_points);
-    result.points.reserve(max_points); //avoids initialization
-
-    double stride = static_cast<double>(input_len) / max_points;
+    // Calculate stride to get evenly distributed points
+    double stride = (double)m.len / max_points;
 
     // Sample points at regular intervals
-    for (int i = 0; i < max_points; ++i) {
-        //int idx = static_cast<int>(i * stride);
-        int idx = std::min(static_cast<int>(i * stride), input_len - 1);
-        //if (idx >= input_len) idx = input_len - 1;
-        //result.points[i] = m.points[idx];
-        result.points.push_back(m.points[idx]);
+    for (int i = 0; i < max_points; i++) {
+        int idx = (int)(i * stride);
+        // Ensure we don't go out of bounds
+        if (idx >= m.len) idx = m.len - 1;
+        result.points[i] = m.points[idx];
     }
+
 
     return result;
 }
-
 
 
 
@@ -390,12 +332,11 @@ bin_pair transform(point p1, point p2, point p) {
 hash_table build_TRS_hash(model& m, double bin_size) {
     hash_table htable;
     // For each possible basis pair of points
-    int len = m.points.size();
-    for (int i = 0; i < len; ++i) {
-        for (int j = i + 1; j < len; ++j) {
+    for (int i = 0; i < m.len; ++i) {
+        for (int j = i + 1; j < m.len; ++j) {
             point p1 = m.points[i], p2 = m.points[j];
             // Transform all other points relative to this basis
-            for (int k = 0; k < len; ++k) {
+            for (int k = 0; k < m.len; ++k) {
                 if (k == i || k == j) continue;
                 bin_pair binned = transform(p1, p2, m.points[k]);
                 if (binned.bin_size < 0) continue;
@@ -440,79 +381,36 @@ votes match_scene_TRS(point* scene_points, int m, hash_table& htable, double bin
     return vote_counter;
 }
 
-// ================================
-// Save and load hash table
-// ================================
-
-// Save hash table to file for persistence (binary format)
-void save_hash_to_file_binary(const hash_table& htable, const std::string& path) {
-    std::ofstream ofs(path);
-    boost::archive::text_oarchive oa(ofs);
-    oa << htable;
-}
-
-// Load hash table from file (binary format) 
-hash_table load_hash_from_file_binary(const std::string& path) {
-    std::ifstream ifs(path);
-    boost::archive::text_iarchive ia(ifs);
-    hash_table htable;
-    ia >> htable;
-    return htable;
-}
-
-
 
 // ================================
 // Process annotation
 // ================================
 model process_annotation(const json& annots) {
     // Get first annotation and extract model ID
-    const auto& first_annot = annots[0];
+    auto& first_annot = annots[0];
     int model_id = first_annot["id"];
 
     // Get segmentation coordinates
     auto segmentation = first_annot["segmentation"].get<std::vector<std::vector<double>>>();
     const std::vector<double>& coords = segmentation[0];  // Assume only one polygon
-    int num_points = coords.size() * 0.5;
+    int num_points = coords.size() / 2;
 
     // Create and populate model struct
     model m;
     m.model_id = model_id;
-    m.points.resize(num_points);
+    m.len = num_points;
+    m.points = new point[num_points];
 
     // Extract x,y coordinates
-   // for (int i = 0; i < num_points; ++i) {
-   //     m.points[i] = {
-   //         coords[2 * i],      // x coordinate
-    //        coords[2 * i + 1]   // y coordinate
-   //     };
-  //  }
-
-    // Unroll by 8
-    int i = 0;
-    for (; i + 7 < num_points; i += 8) {
-        int base = 2 * i;
-        m.points[i]     = { coords[base],     coords[base + 1] };
-        m.points[i + 1] = { coords[base + 2], coords[base + 3] };
-        m.points[i + 2] = { coords[base + 4], coords[base + 5] };
-        m.points[i + 3] = { coords[base + 6], coords[base + 7] };
-        m.points[i + 4] = { coords[base + 8], coords[base + 9] };
-        m.points[i + 5] = { coords[base + 10], coords[base + 11] };
-        m.points[i + 6] = { coords[base + 12], coords[base + 13] };
-        m.points[i + 7] = { coords[base + 14], coords[base + 15] };
-    }
-    // Handle remaining elements (0–3 leftovers)
-    for (; i < num_points; ++i) {
-        int base = 2 * i;
+    for (int i = 0; i < num_points; ++i) {
         m.points[i] = {
-            coords[base],
-            coords[base + 1]
+            coords[2 * i],      // x coordinate
+            coords[2 * i + 1]   // y coordinate
         };
     }
-   
+
     return m;
 }
-
 
 
 
@@ -555,15 +453,7 @@ void process_votes_and_find_winner(const votes& v, const std::map<int, std::stri
 // ================================
 
 // Main function implementing offline model building and online matching
-int main(int argc, char** argv) {
-    if (argc < 2) {
-        std::cout << "Usage: ./program [offline|online]" << std::endl;
-        return 1;
-    }
-
-    //Mode
-    std::string mode = argv[1];
-
+int main() {
 
     // ===============================================
     //Paths
@@ -572,9 +462,6 @@ int main(int argc, char** argv) {
     std::string base_dir = "data_artificical/";
     std::string image_dir = base_dir + "images/";
     std::string annot_path = base_dir + "200_annotations.json";
-
-    //Hash path
-    std::string hash_path_binary = "master_hash";
 
     // ===============================================
     // Parameters    
@@ -626,162 +513,74 @@ int main(int argc, char** argv) {
     // Offline model building
     // ================================
 
-    if (mode == "offline") {
 
-        //TODO: Start the timer and perfroamnce measurement
+    // Initialize hash table, processed models and image count
+    hash_table master_hash;
+    std::vector<model> processed_models;
+    int image_count = 0;
 
-        // Initialize hash table, processed models and image count
-        hash_table master_hash;
-        std::vector<model> processed_models;
-        int image_count = 0;
-
-        // First loop - Process points and get max points
-
-        std::vector<std::pair<int, uint64_t>> model_timings;       // (num_points, time_process_annotation)
-        std::vector<std::pair<int, uint64_t>> max_points_timings;  // (num_points, time_get_max_points)
-        uint64_t start;
-        uint64_t cycles;
-
-        for (auto& [img_file, annots] : annotations.items()) {
-            // Time process_annotation
-            start = start_tsc();
-            model m = process_annotation(annots);
-            cycles = stop_tsc(start);
-
-            model_timings.emplace_back(m.points.size(), cycles);
-
-            // Time get_max_points
-            start = start_tsc();
-            m = get_max_points(m, MAX_POINTS_TRAIN);
-            cycles = stop_tsc(start);
-
-            max_points_timings.emplace_back(m.points.size(), cycles);
-
-            processed_models.push_back(m);
-        }
-
-        // Convert model_timings to JSON
-        nlohmann::json timings_json = nlohmann::json::array();
-        for (const auto& [num_points, time_cycles] : model_timings) {
-            timings_json.push_back({
-                {"num_points", num_points},
-                {"time_cycles", time_cycles}
-            });
-        }
-
-        // Convert max_points_timings to JSON
-        nlohmann::json max_points_json = nlohmann::json::array();
-        for (const auto& [num_points, time_cycles] : max_points_timings) {
-            max_points_json.push_back({
-                {"num_points", num_points},
-                {"time_cycles", time_cycles}
-            });
-        }
-
-        // Save both to files
-        std::ofstream file1("model_timings_3.json");
-        file1 << timings_json.dump(4);
-        file1.close();
-
-        std::ofstream file2("max_points_timings_3.json");
-        file2 << max_points_json.dump(4);
-        file2.close();
-
-
-        // Second loop - Build hash tables and merge
-        for (auto& m : processed_models) {
-            hash_table small = build_TRS_hash(m, bin_size);
-            for (auto& [key, val] : small)
-                master_hash[key].insert(master_hash[key].end(), val.begin(), val.end());
-            image_count++;
-            std::cout << "Processed image " << image_count << std::endl;
-        }
-
-        //TODO: Stop the timer and print the performance
-
-        // Save hash table to file
-        save_hash_to_file_binary(master_hash, hash_path_binary);
-        std::cout << "Saved binary hash to " << hash_path_binary << std::endl;
+    // First loop - Process points and get max points
+    for (auto& [img_file, annots] : annotations.items()) {
+        model m = process_annotation(annots);
+        m = get_max_points(m, MAX_POINTS_TRAIN);
+        processed_models.push_back(m);
     }
+
+
+    // Second loop - Build hash tables and merge
+    for (auto& m : processed_models) {
+        hash_table small = build_TRS_hash(m, bin_size);
+        for (auto& [key, val] : small)
+            master_hash[key].insert(master_hash[key].end(), val.begin(), val.end());
+        delete[] m.points;
+        image_count++;
+        std::cout << "Processed image " << image_count << std::endl;
+    }
+
 
 
     // ================================
     // Online model matching
     // ================================
 
-    else if (mode == "online") {
+    // Process first num_test_images annotations
+    int count = 0;
+    for (auto& [img_file, test_annot] : annotations.items()) {
+        if (count >= NUM_TEST_IMAGES) break;
 
-        // Load hash table and match test image
-        if (!fs::exists(hash_path_binary)) {
-            std::cerr << "Hash file not found." << std::endl;
-            return 1;
-        }
-        hash_table htable = load_hash_from_file_binary(hash_path_binary);
+        //std::cout << "\nProcessing image " << img_file << " (" << count + 1 << "/10)" << std::endl;
 
+        // Parse annotation data
+        model test_model = process_annotation(test_annot);
+        int width = test_annot[0]["width"];
+        int height = test_annot[0]["height"];
+        int model_id = test_annot[0]["id"];
 
-        //TODO: Start the timer and perfroamnce measurement, for perfroamnce we should comment out the visualization
-        std::vector<std::pair<int, uint64_t>> transform_timings;      
-        uint64_t start;
-        uint64_t cycles;
+        // Max points
+        test_model = get_max_points(test_model, MAX_POINTS_TEST);
 
-        // Process first num_test_images annotations
-        int count = 0;
-        for (auto& [img_file, test_annot] : annotations.items()) {
-            if (count >= NUM_TEST_IMAGES) break;
+        // Visualize the points in the model
+        //visualize_model(test_model,width,height,"test_model");
 
-            //std::cout << "\nProcessing image " << img_file << " (" << count + 1 << "/10)" << std::endl;
+        // Apply all transformations to the test model
+        transform_model(test_model, tx, ty, center_x, center_y, angle, scale);
 
-            // Parse annotation data
-            model test_model = process_annotation(test_annot);
-            int width = test_annot[0]["width"];
-            int height = test_annot[0]["height"];
-            int model_id = test_annot[0]["id"];
+        // Visualize the points in the model
+        //visualize_model(test_model,width,height,"test_model_after_transform");
 
-            // Max points
-            test_model = get_max_points(test_model, MAX_POINTS_TEST);
+        votes v = match_scene_TRS(test_model.points, test_model.len, master_hash, bin_size);
 
-            // Visualize the points in the model
-            //visualize_model(test_model,width,height,"test_model");
+        // Call function to process votes and find winner
+        process_votes_and_find_winner(v, category_names);
+        
+        //print  model id
+        std::cout << "Ground truth Model ID: " << model_id << std::endl;
 
-            // Apply all transformations to the test model
-            start = start_tsc();
-            transform_model(test_model, tx, ty, center_x, center_y, angle, scale);
-            cycles = stop_tsc(start);
-
-            transform_timings.emplace_back(test_model.points.size(), cycles);
-            
-
-            // Visualize the points in the model
-            //visualize_model(test_model,width,height,"test_model_after_transform");
-
-            votes v = match_scene_TRS(test_model.points.data(),test_model.points.size(), htable, bin_size);
-
-            // Call function to process votes and find winner
-            process_votes_and_find_winner(v, category_names);
-            
-            //print  model id
-            std::cout << "Ground truth Model ID: " << model_id << std::endl;
-
-            // Clean up
-            
-            count++;
-        }
-
-        // Convert transform_timings to JSON
-        nlohmann::json transform_json = nlohmann::json::array();
-        for (const auto& [num_points, time_cycles] : transform_timings) {
-            transform_json.push_back({
-                {"num_points", num_points},
-                {"time_cycles", time_cycles}
-            });
-        }
-
-        // Save to file
-        std::ofstream file("transform_timings_2.json");
-        file << transform_json.dump(4); // Pretty-printed with 4-space indent
-        file.close();
-       
-        //TODO: Stop the timer and print the performance
+        // Clean up
+        delete[] test_model.points;
+        count++;
     }
+
+    
     return 0;
 }
