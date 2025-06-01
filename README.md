@@ -12,8 +12,9 @@
 
 | File | Description |
 |------|-------------|
-| `base_imp_unordered_map.cpp` | Core geometric hashing implementation with two distinct modes: offline (hash table creation and storage) and online (hash table loading and object recognition) |
-| `base_imp_unordered_map_full_run.cpp` | Integrated implementation that combines both offline and online phases in a single continuous run |
+| `main.cpp` | The primary implementation file that houses the core geometric hashing algorithm. It includes the **warm-up** phase and various **optimizations**, facilitating a seamless continuous run that encompasses both hash table construction and prediction. |
+| `base_imp_unordered_map.cpp` | Base geometric hashing implementation with two distinct modes: offline (hash table creation and storage) and online (hash table loading and object recognition) |
+| `base_imp_unordered_map_full_run.cpp` | Base implementation that combines both offline and online phases in a single continuous run |
 | `data_helper/image_loading.py` | Script to extract and filter images from COCO dataset |
 | `data_helper/clean_annotations.py` | Removes entries with missing image files from annotations |
 | `data_helper/resample_segmentation.py` | Resamples segmentation points to ensure consistent point count |
@@ -94,6 +95,46 @@ The system uses a bin size of 0.0001 for coordinate quantization, which can be a
 
 ### Visualization
 The `visualize_model` function illustrates geometric hashing by showing original or transformed points as blue circles, a 50x50 grid for reference, and connecting points to form shapes.
+
+## Optimizations
+
+### Build Hash
+
+The geometric hashing implementation includes 4 levels of optimizations for the hash table building process:
+
+#### Level 0 (Base Implementation)
+- Basic implementation without optimizations
+- Uses standard point transformations and hash table operations
+- Serves as the baseline for performance comparison
+
+#### Level 1 (Strength Reduction)
+- Precomputes loop-invariant terms
+- Avoids unnecessary point copies
+- Uses precomputed inverse bin size for faster quantization
+- Reduces function call overhead by inlining transformations
+
+#### Level 2 (Cache Optimization)
+- Implements Structure of Arrays (SoA) for better cache locality
+- Uses prefetching for upcoming point data
+- Pre-allocates memory for points to improve cache utilization
+- Maintains the same algorithmic approach with better memory access patterns
+
+#### Level 3 (Memory and Computation Optimization)
+- Pre-allocates memory for common basis pairs
+- Processes points in batches for better cache utilization
+- Implements manual strength reduction and common subexpression elimination
+- Uses prefetching with larger lookahead (4 points ahead)
+- Preallocates typical vector sizes to reduce reallocations
+
+#### Level 4 (SIMD Vectorization)
+- Uses AVX2 intrinsics for SIMD operations
+- Aligns memory for better vectorization
+- Processes 4 points simultaneously using 256-bit vector operations
+- Implements vectorized transformations and quantizations
+- Handles remainder points separately for non-aligned data
+- Uses aligned memory allocation with `_mm_malloc`
+
+Each optimization level builds upon the previous one, with Level 4 providing the highest performance through SIMD vectorization while maintaining the same algorithmic correctness.
 
 ## Compile and run
 
