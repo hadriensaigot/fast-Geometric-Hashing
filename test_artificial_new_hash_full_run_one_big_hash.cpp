@@ -25,6 +25,7 @@
 #include <memory>
 #include "tsc_x86.h"
 #include <immintrin.h>  // AVX2 intrinsics
+#include <random>
 
 using json = nlohmann::json;
 namespace fs = std::filesystem;
@@ -598,9 +599,10 @@ void build_TRS_hash_opt3(model& m, double bin_size, hash_table& master_hash) {
 void build_TRS_hash_opt4(model& m, double bin_size, hash_table& master_hash) {
     const double inv_bin_size = 1.0 / bin_size;
 
-    // Convert to SoA for SIMD processing
-    std::vector<double> x_coords(m.len);
-    std::vector<double> y_coords(m.len);
+    // Allocate aligned memory
+    double* x_coords = (double*)_mm_malloc(m.len * sizeof(double), 32);
+    double* y_coords = (double*)_mm_malloc(m.len * sizeof(double), 32);
+
     for (int i = 0; i < m.len; ++i) {
         x_coords[i] = m.points[i].x;
         y_coords[i] = m.points[i].y;
@@ -617,7 +619,6 @@ void build_TRS_hash_opt4(model& m, double bin_size, hash_table& master_hash) {
             const double p2_x = x_coords[j];
             const double p2_y = y_coords[j];
 
-            // Precompute loop-invariant terms
             const double dx = p2_x - p1_x;
             const double dy = p2_y - p1_y;
             const double len = std::hypot(dx, dy);
@@ -630,46 +631,61 @@ void build_TRS_hash_opt4(model& m, double bin_size, hash_table& master_hash) {
             const double my = 0.5 * (p1_y + p2_y);
             const double scale_factor = 2.0 / len;
 
-            // Vectorized portion
-            int k;
-            for (k = 0; k < aligned_len; k += vec_size) {
-                if ((k == i || k == j) || (k + 1 == i || k + 1 == j) ||
-                    (k + 2 == i || k + 2 == j) || (k + 3 == i || k + 3 == j)) {
-                    continue;
+            __m256d cosA_vec = _mm256_set1_pd(cosA);
+            __m256d sinA_vec = _mm256_set1_pd(sinA);
+            __m256d mx_vec = _mm256_set1_pd(mx);
+            __m256d my_vec = _mm256_set1_pd(my);
+            __m256d scale_vec = _mm256_set1_pd(scale_factor);
+            __m256d inv_bin_vec = _mm256_set1_pd(inv_bin_size);
+
+            hrow* basis_entry = new hrow{m.model_id, {i, j}};
+
+            for (int k = 0; k < aligned_len; k += vec_size) {
+                bool skip = false;
+                for (int v = 0; v < vec_size; ++v) {
+                    if ((k + v) == i || (k + v) == j) {
+                        skip = true;
+                        break;
+                    }
                 }
+                if (skip) continue;
 
-                __m256d tx = _mm256_sub_pd(_mm256_loadu_pd(&x_coords[k]), _mm256_set1_pd(mx));
-                __m256d ty = _mm256_sub_pd(_mm256_loadu_pd(&y_coords[k]), _mm256_set1_pd(my));
+                __m256d x = _mm256_load_pd(&x_coords[k]);
+                __m256d y = _mm256_load_pd(&y_coords[k]);
 
-                __m256d rx = _mm256_sub_pd(
-                    _mm256_mul_pd(tx, _mm256_set1_pd(cosA)),
-                    _mm256_mul_pd(ty, _mm256_set1_pd(sinA))
-                );
-                __m256d ry = _mm256_add_pd(
-                    _mm256_mul_pd(tx, _mm256_set1_pd(sinA)),
-                    _mm256_mul_pd(ty, _mm256_set1_pd(cosA))
-                );
+                __m256d tx = _mm256_sub_pd(x, mx_vec);
+                __m256d ty = _mm256_sub_pd(y, my_vec);
 
-                rx = _mm256_mul_pd(rx, _mm256_set1_pd(scale_factor));
-                ry = _mm256_mul_pd(ry, _mm256_set1_pd(scale_factor));
+                __m256d rx = _mm256_fmsub_pd(tx, cosA_vec, _mm256_mul_pd(ty, sinA_vec));
+                __m256d ry = _mm256_fmadd_pd(tx, sinA_vec, _mm256_mul_pd(ty, cosA_vec));
 
-                double rx_arr[4], ry_arr[4];
-                _mm256_storeu_pd(rx_arr, rx);
-                _mm256_storeu_pd(ry_arr, ry);
+                rx = _mm256_mul_pd(rx, scale_vec);
+                ry = _mm256_mul_pd(ry, scale_vec);
+
+                __m256d rx_scaled = _mm256_mul_pd(rx, inv_bin_vec);
+                __m256d ry_scaled = _mm256_mul_pd(ry, inv_bin_vec);
+
+                // SIMD rounding: round to nearest int
+                __m256d rx_rounded = _mm256_round_pd(rx_scaled, _MM_FROUND_TO_NEAREST_INT | _MM_FROUND_NO_EXC);
+                __m256d ry_rounded = _mm256_round_pd(ry_scaled, _MM_FROUND_TO_NEAREST_INT | _MM_FROUND_NO_EXC);
+
+                alignas(32) double rx_arr[4], ry_arr[4];
+                _mm256_store_pd(rx_arr, rx_rounded);
+                _mm256_store_pd(ry_arr, ry_rounded);
 
                 for (int v = 0; v < vec_size; ++v) {
-                    const int uq = static_cast<int>(std::round(rx_arr[v] * inv_bin_size));
-                    const int vq = static_cast<int>(std::round(ry_arr[v] * inv_bin_size));
+                    int uq = static_cast<int>(rx_arr[v]);
+                    int vq = static_cast<int>(ry_arr[v]);
                     bin_pair quantized_bin = {(double)uq, (double)vq, bin_size};
-                    hrow* entry = new hrow{m.model_id, {i, j}};
+
                     auto& dst = master_hash[quantized_bin];
-                    dst.reserve(dst.size() + 1);
-                    dst.push_back(entry);
+                    if (dst.empty()) dst.reserve(8);
+                    dst.push_back(basis_entry);
                 }
             }
 
-            // Remainder serial
-            for (; k < m.len; ++k) {
+            // Handle remainder
+            for (int k = aligned_len; k < m.len; ++k) {
                 if (k == i || k == j) continue;
 
                 const double tx = x_coords[k] - mx;
@@ -680,16 +696,19 @@ void build_TRS_hash_opt4(model& m, double bin_size, hash_table& master_hash) {
                 rx *= scale_factor;
                 ry *= scale_factor;
 
-                const int uq = static_cast<int>(std::round(rx * inv_bin_size));
-                const int vq = static_cast<int>(std::round(ry * inv_bin_size));
+                int uq = static_cast<int>(std::round(rx * inv_bin_size));
+                int vq = static_cast<int>(std::round(ry * inv_bin_size));
                 bin_pair quantized_bin = {(double)uq, (double)vq, bin_size};
-                hrow* entry = new hrow{m.model_id, {i, j}};
+
                 auto& dst = master_hash[quantized_bin];
-                dst.reserve(dst.size() + 1);
-                dst.push_back(entry);
+                if (dst.empty()) dst.reserve(8);
+                dst.push_back(basis_entry);
             }
         }
     }
+
+    _mm_free(x_coords);
+    _mm_free(y_coords);
 }
 
 
@@ -812,13 +831,92 @@ void process_votes_and_find_winner(const votes& v, const std::map<int, std::stri
 
 
 // ================================
+// Warmup phase with current optimization and artificial data
+// ================================
+
+void warmup_phase(int opt_level, double bin_size) {
+    std::cout << "\n=== Warmup Phase Started ===\n";
+
+    const int TOTAL_MODELS = 100;
+    const int NUM_TEST_MODELS = 30;
+    const int MAX_POINTS_TRAIN = 70;
+    const int MAX_POINTS_TEST = 100;
+    const int NUM_POINTS_PER_MODEL = 200;
+
+    // Transformation parameters (match main())
+    const double tx = 30.0;
+    const double ty = -20.0;
+    const double center_x = 6.0;
+    const double center_y = 6.0;
+    const double angle = M_PI / 12.0;  // 15 degrees
+    const double scale = 0.5;
+
+    int base_model_id = 9990;
+    std::map<int, std::string> local_categories;
+    hash_table warmup_hash;
+    std::vector<model> all_models;
+
+    // === RNG setup for reproducibility ===
+    std::mt19937 rng(42);
+    std::uniform_real_distribution<double> dist_x(0.0, 600.0);
+    std::uniform_real_distribution<double> dist_y(0.0, 600.0);
+
+    // === 1. Create all 30 models with random points ===
+    for (int i = 0; i < TOTAL_MODELS; ++i) {
+        model m;
+        m.model_id = base_model_id + i;
+        m.len = NUM_POINTS_PER_MODEL;
+        m.points = new point[NUM_POINTS_PER_MODEL];
+
+        for (int p = 0; p < NUM_POINTS_PER_MODEL; ++p) {
+            m.points[p].x = dist_x(rng);
+            m.points[p].y = dist_y(rng);
+        }
+
+        local_categories[m.model_id] = "RandomClass_" + std::to_string(m.model_id);
+        all_models.push_back(m);  // Store full original model
+    }
+
+    // === 2. Hash the models after reduction ===
+    for (const model& m : all_models) {
+        model reduced = get_max_points(m, MAX_POINTS_TRAIN);
+        BUILD_TRS_HASH_OPT(reduced, bin_size, warmup_hash);
+        delete[] reduced.points;
+    }
+
+    // === 3. Test using 10 transformed models ===
+    for (int i = 0; i < NUM_TEST_MODELS; ++i) {
+        model base = all_models[i];
+        model test = get_max_points(base, MAX_POINTS_TEST);
+
+        transform_model(test, tx, ty, center_x, center_y, angle, scale);
+
+        votes v = match_scene_TRS(test.points, test.len, warmup_hash, bin_size);
+
+        std::cout << "\n[Warmup Match] Model ID: " << test.model_id
+                  << " (" << local_categories[test.model_id] << ")\n";
+
+        process_votes_and_find_winner(v, local_categories);
+
+        delete[] test.points;
+        delete[] base.points;
+    }
+
+    // === Cleanup remaining unused models ===
+    for (int i = NUM_TEST_MODELS; i < TOTAL_MODELS; ++i) {
+        delete[] all_models[i].points;
+    }
+
+    std::cout << "\n=== Warmup Phase Completed ===\n";
+}
+
+
+// ================================
 // Main function
 // ================================
 
 // Main function implementing offline model building and online matching
 int main() {
-
-
     // ===============================================
     //Paths
     // ===============================================
@@ -862,7 +960,12 @@ int main() {
     double scale=0.5;  //Scale
 
     // ===============================================
+    // Warmup phase
+    warmup_phase(OPT_LEVEL, bin_size);
 
+    // ===============================================
+    // Load annotations
+    // ===============================================  
     std::ifstream annot_file(annot_path);
     json annotations;
     annot_file >> annotations;
@@ -874,6 +977,7 @@ int main() {
         std::string category = annots[0]["category_name"];
         category_names[model_id] = category;
     }
+
 
 
     // ================================
