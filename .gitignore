@@ -19,6 +19,9 @@ data_artificial/images/**
 *.tiff
 *.ico
 *.webp
+*.json
+*.csv
+*.txt
 
 # No zip files
 *.zip
@@ -27,6 +30,7 @@ data_artificial/images/**
 *.json
 *.yml
 
+
 # Ignore also the zip files
 *.zip
 
@@ -34,10 +38,50 @@ data_artificial/images/**
 *.py 
 
 # Ignore DS_Store
+*.DS_Store
 .DS_Store
 
+
 # Ignore all files in .vscode
-.vscode/**
+*.vscode/**
 
 # Emacs
-.dir-locals.el
+*.dir-locals.el
+
+#cmake  
+*.cmake
+
+#bin files
+*.bin
+
+#trace files
+*.trace
+
+# === C / C++ source files ===
+*.c
+*.cpp
+*.cc
+*.cxx
+*.h
+*.hpp
+*.hh
+*.hxx
+
+# === Object & binary files ===
+*.o
+*.obj
+*.so
+*.a
+*.out
+*.exe
+
+# === CMake generated ===
+CMakeFiles/
+CMakeCache.txt
+cmake_install.cmake
+Makefile
+CMakeLists.txt.user
+build/
+
+# === VSCode project folders ===
+.vscode/
