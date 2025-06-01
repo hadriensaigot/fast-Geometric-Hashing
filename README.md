@@ -71,7 +71,7 @@ The geometric hashing process consists of two main phases:
 
 ### 2. Online Phase (Object Recognition)
 - **Test Image Processing**:
-  - Extract up to 100 points from the test image's segmentation mask
+  - Extract up to N points from the test image's segmentation mask
   - Apply transformations to simulate different poses:
     - Translation (default: 30 units right, 20 units down)
     - Rotation (default: 15 degrees)
@@ -93,23 +93,34 @@ The system uses a bin size of 0.0001 for coordinate quantization, which can be a
 ## Helper Functions
 
 ### Visualization
-The visualization function (`visualize_model`) provides a clear view of the geometric hashing process:
+The `visualize_model` function illustrates geometric hashing by showing original or transformed points as blue circles, a 50x50 grid for reference, and connecting points to form shapes.
 
-- **Point Display**: Shows each point as a filled blue circle (radius: 4 pixels) with connecting lines (thickness: 2 pixels)
-- **Coordinate System**: Displays a 50x50 pixel grid with labeled axes for easy position reference
-- **Shape Representation**: Connects all points in sequence and closes the shape by connecting the last point to the first
-- **Transformation Effects**: Visualizes how points move after applying translation, rotation, and scaling operations
+## Compile and run
 
-## Run file test.cpp
+**Example for hashing.cpp**
 
-- Compile code
-g++ -std=c++17 -O3 test.cpp -o test -I/usr/local/include/opencv4 -L/usr/local/lib -lopencv_core -lopencv_imgcodecs -lopencv_features2d -lopencv_imgproc -lopencv_highgui -lopencv_flann -lopencv_xfeatures2d
+Compile
 
-g++ -std=c++17 test_artificial.cpp -o test -I/usr/local/include/opencv4 -L/usr/local/lib -lopencv_core -lopencv_imgcodecs -lopencv_features2d -lopencv_imgproc -lopencv_highgui -lopencv_flann -lopencv_xfeatures2d -lboost_serialization
+g++ -std=c++17 -O2 -mavx hashing.cpp 
+-DOPT_LEVEL=3 
+-I/usr/local/include/opencv4 -L/usr/local/lib 
+-lopencv_core -lopencv_imgproc -lopencv_highgui -lopencv_features2d 
+-lboost_serialization 
+-o test
+
+Different Optimization level
+
+-DOPT_LEVEL=0 \
+-DOPT_LEVEL=1 \
+-DOPT_LEVEL=2 \
+-DOPT_LEVEL=3 \
+-DOPT_LEVEL=4 \
 
 
-- Train hashes
-./test offline 
+Offline / Online phase
 
-- Test on new image
+Train hashes
+./test offline
+
+Test on new image
 ./test online
