@@ -845,21 +845,30 @@ int main() {
     myInt64 start = start_tsc();
 
     for (auto& m : processed_models) {
-        auto model_start_time = std::chrono::high_resolution_clock::now();
+        auto create_hash_start_time = std::chrono::high_resolution_clock::now();
         
         hash_table small = BUILD_TRS_HASH_OPT(m, bin_size);
+
+        auto create_hash_end_time = std::chrono::high_resolution_clock::now();
+        auto hash_build_duration = std::chrono::duration_cast<std::chrono::milliseconds>(
+            create_hash_end_time - create_hash_start_time).count();
+
+        auto merge_hash_start_time = std::chrono::high_resolution_clock::now();
         for (auto& [key, val] : small)
             master_hash[key].insert(master_hash[key].end(), val.begin(), val.end());
         delete[] m.points;
         image_count++;
 
-        auto model_end_time = std::chrono::high_resolution_clock::now();
+        auto merge_hash_end_time = std::chrono::high_resolution_clock::now();
         double duration_ms = std::chrono::duration_cast<std::chrono::milliseconds>(
-            model_end_time - model_start_time).count();
-        model_times.push_back(duration_ms);
-        
-        std::cout << "Processed image " << image_count 
-                    << " - Time: " << duration_ms << "ms" << std::endl;
+            merge_hash_end_time - merge_hash_start_time).count();
+        //model_times.push_back(duration_ms);
+
+        double fulll_time = std::chrono::duration_cast<std::chrono::milliseconds>(
+            merge_hash_end_time - create_hash_start_time).count();
+        std::cout << "Hash building for model took: " << hash_build_duration << " ms, "
+                  << "Hash merging took: " << duration_ms << " ms, "
+                  << "Full hash building took: " << fulll_time << " ms" << std::endl;
     }
 
     myInt64 total_cycles = stop_tsc(start);

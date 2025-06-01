@@ -88,32 +88,55 @@ g++ -std=c++17 -O2 -mavx test_artificial_hash.cpp \
 ---
 
 
-### Results so far
+Perfect — here's the finalized section **in pure Markdown**, ready to paste directly into your `README.md` file:
 
-points per image: 70
+---
 
-1. Baseline with unordered_map:                     Cycles 409394394442
-2. Baseline with boost::unordered_flat_map:         Cycles  51690025282
-3. Optimization 1 with boost::unordered_flat_map:   Cycles  48163231962
-4. Optimization 2 with boost::unordered_flat_map:   Cycles  49516482108
-5. Optimization 3 with boost::unordered_flat_map:   Cycles  42740376208
+## 🔍 Geometric Hashing Performance Summary
+
+**Setup:**
+
+* **Points per image:** 70
+* **Modes Evaluated:**
+
+  1. **Small hash per model**, merged into a global `master_hash`
+  2. **Direct build** into a single `master_hash` (no merge)
+
+**Hash Map Backends:**
+
+* `std::unordered_map`
+* `boost::unordered_flat_map`
+
+**Hardware:** AVX2-capable CPU
+
+---
+
+### 🔹 Mode 1: Build Small Hash per Model → Merge
+
+| Version                                      | Cycles          | Speedup vs `std::unordered_map` | Speedup vs `boost::unordered_flat_map` |
+| -------------------------------------------- | --------------- | ------------------------------- | -------------------------------------- |
+| 1. Baseline with `std::unordered_map`        | 409,394,394,442 | 1.00× (baseline)                | 0.12×                                  |
+| 2. Baseline with `boost::unordered_flat_map` | 51,690,025,282  | **7.92×**                       | 1.00× (baseline)                       |
+| 3. Optimization 1                            | 48,163,231,962  | **8.50×**                       | **1.07×**                              |
+| 4. Optimization 2                            | 49,516,482,108  | **8.26×**                       | **1.04×**                              |
+| 5. Optimization 3 (AVX2)                     | 42,740,376,208  | **9.58×**                       | **1.21×**                              |
+
+---
+
+### 🔹 Mode 2: Direct Global Master Hash Build
+
+| Version                                      | Cycles          | Speedup vs `std::unordered_map` | Speedup vs `boost::unordered_flat_map` |
+| -------------------------------------------- | --------------- | ------------------------------- | -------------------------------------- |
+| 1. Baseline with `std::unordered_map`        | 877,776,409,726 | 1.00× (baseline)                | 0.10×                                  |
+| 2. Baseline with `boost::unordered_flat_map` | 35,995,425,224  | **24.39×**                      | 1.00× (baseline)                       |
+| 3. Optimization 1                            | 34,306,702,850  | **25.59×**                      | **1.05×**                              |
+| 4. Optimization 2                            | 34,903,863,524  | **25.15×**                      | **1.03×**                              |
+| 5. Optimization 3 (AVX2)                     | 31,412,902,898  | **27.94×**                      | **1.15×**                              |
+
+---
+
+### 💡 Insights
+
+* Replacing `std::unordered_map` with `boost::unordered_flat_map` yields **8× to 24×** improvement depending on the mode.
 
 
-### Speedup 
-
-| Version                                      | Cycles          | Speedup vs Old Baseline (`std::unordered_map`) |
-| -------------------------------------------- | --------------- | ---------------------------------------------- |
-| 1. Baseline with `std::unordered_map`        | 409,394,394,442 | 1.00× (baseline)                               |
-| 2. Baseline with `boost::unordered_flat_map` | 51,690,025,282  | **7.92×**                                      |
-| 3. Optimization 1                            | 48,163,231,962  | **8.50×**                                      |
-| 4. Optimization 2                            | 49,516,482,108  | **8.26×**                                      |
-| 5. Optimization 3 (AVX2)                     | 42,740,376,208  | **9.58×**                                      |
-
-
-
-| Version                                      | Cycles         | Speedup vs New Baseline (`boost::unordered_flat_map`) |
-| -------------------------------------------- | -------------- | ----------------------------------------------------- |
-| 2. Baseline with `boost::unordered_flat_map` | 51,690,025,282 | 1.00× (new baseline)                                  |
-| 3. Optimization 1                            | 48,163,231,962 | **1.07×**                                             |
-| 4. Optimization 2                            | 49,516,482,108 | **1.04×**                                             |
-| 5. Optimization 3 (AVX2)                     | 42,740,376,208 | **1.21×**                                             |

@@ -59,7 +59,6 @@ data_artificial/images/**
 
 # === C / C++ source files ===
 *.c
-*.cpp
 *.cc
 *.cxx
 *.h
