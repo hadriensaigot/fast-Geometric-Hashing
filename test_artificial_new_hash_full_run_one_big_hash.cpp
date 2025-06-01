@@ -150,7 +150,6 @@ namespace boost {
 // ================================
 
 // Main data structures for geometric hashing
-// typedef std::unordered_map<bin_pair, std::vector<hrow*>> hash_table;  // Hash table mapping transformed coords to model points
 typedef boost::unordered_flat_map<bin_pair, std::vector<hrow*>> hash_table;  // Hash table mapping transformed coords to model points
 
 typedef std::map<vote_index, int> votes;  // Vote counter for matching
@@ -223,8 +222,6 @@ void transform_model(model& m, double tx = 0.0, double ty = 0.0,double center_x 
 }
 
 
-
-
 // ================================
 // Comparison operators
 // ================================
@@ -255,8 +252,6 @@ namespace std {
         }
     };
 }
-
-
 
 // ================================
 // Visualize model
@@ -344,7 +339,6 @@ model get_max_points(const model& m, int max_points) {
 
     return result;
 }
-
 
 
 // ================================
@@ -526,6 +520,82 @@ void build_TRS_hash_opt2(model& m, double bin_size, hash_table& master_hash) {
 
 
 void build_TRS_hash_opt3(model& m, double bin_size, hash_table& master_hash) {
+    const double inv_bin_size = 1.0 / bin_size;
+
+    // Convert to Structure of Arrays (SoA) for better cache locality and vectorization
+    std::vector<double> x_coords(m.len);
+    std::vector<double> y_coords(m.len);
+    for (int i = 0; i < m.len; ++i) {
+        x_coords[i] = m.points[i].x;
+        y_coords[i] = m.points[i].y;
+    }
+
+    // Pre-allocate memory for common basis pairs to reduce allocations
+    std::vector<hrow*> basis_entries;
+    basis_entries.reserve(m.len * (m.len - 1) / 2);
+
+    for (int i = 0; i < m.len; ++i) {
+        const double p1_x = x_coords[i];
+        const double p1_y = y_coords[i];
+
+        for (int j = i + 1; j < m.len; ++j) {
+            const double p2_x = x_coords[j];
+            const double p2_y = y_coords[j];
+
+            // Precompute loop-invariant terms
+            const double dx = p2_x - p1_x;
+            const double dy = p2_y - p1_y;
+            const double len = std::hypot(dx, dy);
+            if (len < 1e-12) continue;
+
+            const double angle = std::atan2(dy, dx);
+            const double cosA = std::cos(-angle);
+            const double sinA = std::sin(-angle);
+            const double mx = 0.5 * (p1_x + p2_x);
+            const double my = 0.5 * (p1_y + p2_y);
+            const double scale_factor = 2.0 / len;
+
+            // Create basis entry once and reuse
+            hrow* basis_entry = new hrow{m.model_id, {i, j}};
+            basis_entries.push_back(basis_entry);
+
+            // Process points in batches for better cache utilization
+            for (int k = 0; k < m.len; ++k) {
+                if (k == i || k == j) continue;
+
+                // Prefetch next points
+                if (k + 4 < m.len) {
+                    __builtin_prefetch(&x_coords[k + 4], 0, 1);
+                    __builtin_prefetch(&y_coords[k + 4], 0, 1);
+                }
+
+                const double tx = x_coords[k] - mx;
+                const double ty = y_coords[k] - my;
+
+                // Manual strength reduction and common subexpression elimination
+                const double tx_cosA = tx * cosA;
+                const double tx_sinA = tx * sinA;
+                const double ty_cosA = ty * cosA;
+                const double ty_sinA = ty * sinA;
+
+                const double rx = (tx_cosA - ty_sinA) * scale_factor;
+                const double ry = (tx_sinA + ty_cosA) * scale_factor;
+
+                const int uq = static_cast<int>(std::round(rx * inv_bin_size));
+                const int vq = static_cast<int>(std::round(ry * inv_bin_size));
+                bin_pair quantized_bin = {(double)uq, (double)vq, bin_size};
+
+                auto& dst = master_hash[quantized_bin];
+                if (dst.empty()) {
+                    dst.reserve(8); // Preallocate typical size to reduce reallocations
+                }
+                dst.push_back(basis_entry);
+            }
+        }
+    }
+}
+
+void build_TRS_hash_opt4(model& m, double bin_size, hash_table& master_hash) {
     const double inv_bin_size = 1.0 / bin_size;
 
     // Convert to SoA for SIMD processing
