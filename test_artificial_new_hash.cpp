@@ -844,23 +844,43 @@ int main(int argc, char** argv) {
         //Start Maximilan 
         // ===============================================
 
+        // Open/create performance tracking CSV file
+        std::ofstream perf_file("tracking_performance_per_model_per_opt.csv", std::ios::app);
+        
+        // Second loop - Build hash tables and merge
+        std::vector<double> model_times;  // Store timing in milliseconds
 
         init_tsc();  // Optional, safe to call before timing
         myInt64 start = start_tsc();
 
-        // Second loop - Build hash tables and merge
         for (auto& m : processed_models) {
+            auto model_start_time = std::chrono::high_resolution_clock::now();
+            
             hash_table small = BUILD_TRS_HASH_OPT(m, bin_size);
             for (auto& [key, val] : small)
                 master_hash[key].insert(master_hash[key].end(), val.begin(), val.end());
             delete[] m.points;
             image_count++;
-            std::cout << "Processed image " << image_count << std::endl;
+
+            auto model_end_time = std::chrono::high_resolution_clock::now();
+            double duration_ms = std::chrono::duration_cast<std::chrono::milliseconds>(
+                model_end_time - model_start_time).count();
+            model_times.push_back(duration_ms);
+            
+            std::cout << "Processed image " << image_count 
+                     << " - Time: " << duration_ms << "ms" << std::endl;
         }
 
-        myInt64 cycles = stop_tsc(start);
-        std::cout << "Cycles for build_TRS_hash_... : " << cycles << std::endl;  
-        //TODO: Stop the timer and print the performance
+        myInt64 total_cycles = stop_tsc(start);
+        std::cout << "Total cycles for build_TRS_hash_... : " << total_cycles << std::endl;  
+
+        // Write performance data in CSV format
+        perf_file << "Optimization_Level_" << OPT_LEVEL << ",";
+        for(const auto& time_ms : model_times) {
+            perf_file << time_ms << ",";
+        }
+        perf_file << "\n";
+        perf_file.close();
 
         // Save hash table to file
         //save_hash_to_file_binary(master_hash, hash_path_binary);

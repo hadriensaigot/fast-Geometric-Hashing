@@ -41,3 +41,20 @@ data_artificial/images/**
 
 # Emacs
 .dir-locals.el
+
+# Ignore all the folders and content
+data_artificial/
+data_max/
+data_helper/
+data/
+.vscode/
+
+# Ignore all .cmake and .bin files
+*.cmake
+*.bin
+
+# Ignore all .trace files
+*.trace
+
+
+

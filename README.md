@@ -34,7 +34,7 @@ g++ -std=c++17 -O2 -mavx test_artificial_hash.cpp \
 
 2. Different Optimization level
 
-none: Baseline  
+-DOPT_LEVEL=0 \    
 -DOPT_LEVEL=1 \   
 -DOPT_LEVEL=2 \  
 -DOPT_LEVEL=3 \    
