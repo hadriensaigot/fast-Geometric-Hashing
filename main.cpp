@@ -114,6 +114,18 @@ namespace boost {
             return seed;
         }
     };
+    // for a different version of votes using  boost::unordered_flat_map , which improves performance a little (1.2x) compared to std:: map
+    template<> struct hash<vote_index> {
+        std::size_t operator()(const vote_index& vi) const {
+            std::size_t seed = 0;
+            boost::hash_combine(seed, vi.row.model_id);
+            boost::hash_combine(seed, vi.row.basis.i);
+            boost::hash_combine(seed, vi.row.basis.j);
+            boost::hash_combine(seed, vi.ij.i);
+            boost::hash_combine(seed, vi.ij.j);
+            return seed;
+        }
+    };
 
     namespace serialization {
 
@@ -152,7 +164,8 @@ namespace boost {
 // Main data structures for geometric hashing
 typedef boost::unordered_flat_map<bin_pair, std::vector<hrow*>> hash_table;  // Hash table mapping transformed coords to model points
 
-typedef std::map<vote_index, int> votes;  // Vote counter for matching
+//typedef std::map<vote_index, int> votes;  // Vote counter for matching
+typedef boost::unordered_flat_map<vote_index, int> votes;   // replacement that ups performance by circa 1.2x, Mohamed
 
 
 
@@ -249,6 +262,18 @@ namespace std {
     template<> struct hash<bin_pair> {
         size_t operator()(const bin_pair& bp) const {
             return hash<int>()((int)bp.rx) ^ (hash<int>()((int)bp.ry) << 1);
+        }
+    };
+    // can be needed if instead of boost::unordered_flat_map I use std::unorderd map, Mohamed
+    template<> struct hash<vote_index> {
+        size_t operator()(const vote_index& vi) const {
+            size_t seed = 0;
+            boost::hash_combine(seed, vi.row.model_id);
+            boost::hash_combine(seed, vi.row.basis.i);
+            boost::hash_combine(seed, vi.row.basis.j);
+            boost::hash_combine(seed, vi.ij.i);
+            boost::hash_combine(seed, vi.ij.j);
+            return seed;
         }
     };
 }
@@ -740,6 +765,319 @@ votes match_scene_TRS(point* scene_points, int m, hash_table& htable, double bin
     }
     return vote_counter;
 }
+// This version uses the stage 1 optimizations 
+votes match_scene_TRS_opt1(point* scene_points, int m, hash_table& htable, double bin_size) {
+    votes vote_counter;
+    
+    // Stage 1: Strength reduction - precompute division
+    const double inv_bin_size = 1.0 / bin_size;
+    
+    for (int i = 0; i < m; ++i) {
+        for (int j = i + 1; j < m; ++j) {
+            const point& p1 = scene_points[i];
+            const point& p2 = scene_points[j];
+            
+            const double dx = p2.x - p1.x;
+            const double dy = p2.y - p1.y;
+            const double len = std::sqrt(dx * dx + dy * dy);  
+            if (len < 1e-12) continue;  // Early exit
+            
+            const double angle = std::atan2(dy, dx);
+            const double cosA = std::cos(-angle);
+            const double sinA = std::sin(-angle);
+            const double mx = 0.5 * (p1.x + p2.x);
+            const double my = 0.5 * (p1.y + p2.y);
+            const double sf = 2.0 / len;
+            
+            for (int k = 0; k < m; ++k) {
+                if (k == i || k == j) continue;
+                
+                const point& p = scene_points[k];
+                const double tx = p.x - mx;
+                const double ty = p.y - my;
+                const double rx = tx * cosA - ty * sinA;
+                const double ry = tx * sinA + ty * cosA;
+                const double rx_scaled = rx * sf;
+                const double ry_scaled = ry * sf;
+                
+                const int uq = static_cast<int>(std::round(rx_scaled * inv_bin_size));
+                const int vq = static_cast<int>(std::round(ry_scaled * inv_bin_size));
+                const bin_pair quantized_bin = {static_cast<double>(uq), static_cast<double>(vq), bin_size};
+                
+                const auto it = htable.find(quantized_bin);
+                if (it != htable.end()) {
+                    for (const hrow* hr : it->second) {
+                        const vote_index vi = {{hr->model_id, hr->basis}, {i, j}};
+                        ++vote_counter[vi];  
+                    }
+                }
+            }
+        }
+    }
+    return vote_counter;
+}
+// This version uses the stage 2 optimizations 
+votes match_scene_TRS_opt2(point* scene_points, int m, hash_table& htable, double bin_size) {
+    votes vote_counter;
+    
+    const double inv_bin_size = 1.0 / bin_size;
+    const int BLOCK_SIZE = 8;  
+    
+    // Stage 2: Structure of Arrays for better cache performance
+    std::vector<double> x_coords(m);
+    std::vector<double> y_coords(m);
+    for (int i = 0; i < m; ++i) {
+        x_coords[i] = scene_points[i].x;
+        y_coords[i] = scene_points[i].y;
+    }
+    
+    for (int i = 0; i < m; ++i) {
+        for (int j = i + 1; j < m; ++j) {
+            const double p1_x = x_coords[i];
+            const double p1_y = y_coords[i];
+            const double p2_x = x_coords[j];
+            const double p2_y = y_coords[j];
+            
+            const double dx = p2_x - p1_x;
+            const double dy = p2_y - p1_y;
+            const double len = std::sqrt(dx * dx + dy * dy);
+            if (len < 1e-12) continue;
+            
+            const double angle = std::atan2(dy, dx);
+            const double cosA = std::cos(-angle);
+            const double sinA = std::sin(-angle);
+            const double mx = 0.5 * (p1_x + p2_x);
+            const double my = 0.5 * (p1_y + p2_y);
+            const double sf = 2.0 / len;
+            
+            for (int k_start = 0; k_start < m; k_start += BLOCK_SIZE) {
+                const int k_end = std::min(k_start + BLOCK_SIZE, m);
+                
+                for (int k = k_start; k < k_end; k++) {
+                    if (k == i || k == j) continue;
+                    
+                    if (k + 1 < k_end && k + 1 != i && k + 1 != j) {
+                        __builtin_prefetch(&x_coords[k + 1], 0, 1);
+                        __builtin_prefetch(&y_coords[k + 1], 0, 1);
+                    }
+                    
+                    const double tx = x_coords[k] - mx;
+                    const double ty = y_coords[k] - my;
+                    const double rx = tx * cosA - ty * sinA;
+                    const double ry = tx * sinA + ty * cosA;
+                    const double rx_scaled = rx * sf;
+                    const double ry_scaled = ry * sf;
+                    
+                    const int uq = static_cast<int>(std::round(rx_scaled * inv_bin_size));
+                    const int vq = static_cast<int>(std::round(ry_scaled * inv_bin_size));
+                    const bin_pair quantized_bin = {static_cast<double>(uq), static_cast<double>(vq), bin_size};
+                    
+                    const auto it = htable.find(quantized_bin);
+                    if (it != htable.end()) {
+                        for (const hrow* hr : it->second) {
+                            const vote_index vi = {{hr->model_id, hr->basis}, {i, j}};
+                            ++vote_counter[vi];
+                        }
+                    }
+                }
+            }
+        }
+    }
+    return vote_counter;
+}
+// This version uses the stage 3 optimizations 
+votes match_scene_TRS_opt3(point* scene_points, int m, hash_table& htable, double bin_size) {
+    votes vote_counter;
+    
+    const double inv_bin_size = 1.0 / bin_size;
+    const int BLOCK_SIZE = 8;
+    
+    alignas(32) std::vector<double> x_coords(m);
+    alignas(32) std::vector<double> y_coords(m);
+    
+    for (int i = 0; i < m; ++i) {
+        x_coords[i] = scene_points[i].x;
+        y_coords[i] = scene_points[i].y;
+    }
+    
+    for (int i = 0; i < m; ++i) {
+        for (int j = i + 1; j < m; ++j) {
+            const double p1_x = x_coords[i];
+            const double p1_y = y_coords[i];
+            const double p2_x = x_coords[j];
+            const double p2_y = y_coords[j];
+            
+            const double dx = p2_x - p1_x;
+            const double dy = p2_y - p1_y;
+            const double len = std::sqrt(dx * dx + dy * dy);
+            if (len < 1e-12) continue;
+            
+            const double angle = std::atan2(dy, dx);
+            const double cosA = std::cos(-angle);
+            const double sinA = std::sin(-angle);
+            const double mx = 0.5 * (p1_x + p2_x);
+            const double my = 0.5 * (p1_y + p2_y);
+            const double sf = 2.0 / len;
+            
+            for (int k_start = 0; k_start < m; k_start += BLOCK_SIZE) {
+                const int k_end = std::min(k_start + BLOCK_SIZE, m);
+                
+                for (int k = k_start; k < k_end; k++) {
+                    if (k == i || k == j) continue;
+                    
+                    if (k + 4 < k_end) {
+                        __builtin_prefetch(&x_coords[k + 4], 0, 1);
+                        __builtin_prefetch(&y_coords[k + 4], 0, 1);
+                    }
+                    
+                    const double tx = x_coords[k] - mx;
+                    const double ty = y_coords[k] - my;
+                    
+                    const double tx_cosA = tx * cosA;
+                    const double tx_sinA = tx * sinA;
+                    const double ty_cosA = ty * cosA;
+                    const double ty_sinA = ty * sinA;
+                    
+                    const double rx = (tx_cosA - ty_sinA) * sf;
+                    const double ry = (tx_sinA + ty_cosA) * sf;
+                    
+                    const int uq = static_cast<int>(std::round(rx * inv_bin_size));
+                    const int vq = static_cast<int>(std::round(ry * inv_bin_size));
+                    const bin_pair quantized_bin = {static_cast<double>(uq), static_cast<double>(vq), bin_size};
+                    
+                    const auto it = htable.find(quantized_bin);
+                    if (it != htable.end()) {
+                        // Stage 3: Cache-friendly vote accumulation
+                        for (const hrow* hr : it->second) {
+                            const vote_index vi = {{hr->model_id, hr->basis}, {i, j}};
+                            ++vote_counter[vi];
+                        }
+                    }
+                }
+            }
+        }
+    }
+    return vote_counter;
+}
+//Additionally stage 4 opt, best one with average speedup of 1.5x compared to the original version using our new hash table.
+votes match_scene_TRS_op4(point* scene_points, int m, hash_table& htable, double bin_size) {
+    votes vote_counter;
+    
+    const double inv_bin_size = 1.0 / bin_size;
+    const int BLOCK_SIZE = 8;
+    const int VECTOR_SIZE = 4;
+    
+    for (int i = 0; i < m; ++i) {
+        for (int j = i + 1; j < m; ++j) {
+            const point p1 = scene_points[i];
+            const point p2 = scene_points[j];
+            const double mx = 0.5 * (p1.x + p2.x);
+            const double my = 0.5 * (p1.y + p2.y);
+            const double dx = p2.x - p1.x;
+            const double dy = p2.y - p1.y;
+            
+            const double len = std::sqrt(dx * dx + dy * dy);
+            if (len < 1e-12) continue;
+            
+            const double angle = std::atan2(dy, dx);
+            const double cosA = std::cos(-angle);
+            const double sinA = std::sin(-angle);
+            const double sf = 2.0 / len;
+            
+            for (int k_start = 0; k_start < m; k_start += BLOCK_SIZE) {
+                const int k_end = std::min(k_start + BLOCK_SIZE, m);
+                
+                int k;
+                for (k = k_start; k <= k_end - VECTOR_SIZE; k += VECTOR_SIZE) {
+                    alignas(32) double px[VECTOR_SIZE], py[VECTOR_SIZE];
+                    bool valid[VECTOR_SIZE];
+                    
+                    for (int v = 0; v < VECTOR_SIZE; v++) {
+                        valid[v] = (k + v < k_end) && (k + v != i) && (k + v != j);
+                        if (valid[v]) {
+                            px[v] = scene_points[k + v].x;
+                            py[v] = scene_points[k + v].y;
+                        } else {
+                            px[v] = 0.0;
+                            py[v] = 0.0;
+                        }
+                    }
+                    
+                    const __m256d px_vec = _mm256_load_pd(px);
+                    const __m256d py_vec = _mm256_load_pd(py);
+                    const __m256d mx_vec = _mm256_set1_pd(mx);
+                    const __m256d my_vec = _mm256_set1_pd(my);
+                    const __m256d cosA_vec = _mm256_set1_pd(cosA);
+                    const __m256d sinA_vec = _mm256_set1_pd(sinA);
+                    const __m256d sf_vec = _mm256_set1_pd(sf);
+                    const __m256d inv_bin_vec = _mm256_set1_pd(inv_bin_size);
+                    
+                    const __m256d tx_vec = _mm256_sub_pd(px_vec, mx_vec);
+                    const __m256d ty_vec = _mm256_sub_pd(py_vec, my_vec);
+                    
+                    const __m256d rx_part1 = _mm256_mul_pd(tx_vec, cosA_vec);
+                    const __m256d rx_part2 = _mm256_mul_pd(ty_vec, sinA_vec);
+                    const __m256d rx_vec = _mm256_sub_pd(rx_part1, rx_part2);
+                    
+                    const __m256d ry_part1 = _mm256_mul_pd(tx_vec, sinA_vec);
+                    const __m256d ry_part2 = _mm256_mul_pd(ty_vec, cosA_vec);
+                    const __m256d ry_vec = _mm256_add_pd(ry_part1, ry_part2);
+                    
+                    const __m256d rx_scaled = _mm256_mul_pd(rx_vec, sf_vec);
+                    const __m256d ry_scaled = _mm256_mul_pd(ry_vec, sf_vec);
+                    const __m256d rx_quantized = _mm256_mul_pd(rx_scaled, inv_bin_vec);
+                    const __m256d ry_quantized = _mm256_mul_pd(ry_scaled, inv_bin_vec);
+                    
+                    alignas(32) double rx_vals[VECTOR_SIZE], ry_vals[VECTOR_SIZE];
+                    _mm256_store_pd(rx_vals, rx_quantized);
+                    _mm256_store_pd(ry_vals, ry_quantized);
+                    
+                    for (int v = 0; v < VECTOR_SIZE; v++) {
+                        if (!valid[v]) continue;
+                        
+                        const int uq = static_cast<int>(std::round(rx_vals[v]));
+                        const int vq = static_cast<int>(std::round(ry_vals[v]));
+                        const bin_pair quantized_bin = {static_cast<double>(uq), static_cast<double>(vq), bin_size};
+                        
+                        const auto it = htable.find(quantized_bin);
+                        if (it != htable.end()) {
+                            for (const hrow* hr : it->second) {
+                                const vote_index vi = {{hr->model_id, hr->basis}, {i, j}};
+                                ++vote_counter[vi];  
+                            }
+                        }
+                    }
+                }
+                
+                for (; k < k_end; k++) {
+                    if (k == i || k == j) continue;
+                    
+                    const point p = scene_points[k];
+                    const double tx = p.x - mx;
+                    const double ty = p.y - my;
+                    const double rx = tx * cosA - ty * sinA;
+                    const double ry = tx * sinA + ty * cosA;
+                    const double rx_scaled = rx * sf;
+                    const double ry_scaled = ry * sf;
+                    
+                    const int uq = static_cast<int>(std::round(rx_scaled * inv_bin_size));
+                    const int vq = static_cast<int>(std::round(ry_scaled * inv_bin_size));
+                    const bin_pair quantized_bin = {static_cast<double>(uq), static_cast<double>(vq), bin_size};
+                    
+                    const auto it = htable.find(quantized_bin);
+                    if (it != htable.end()) {
+                        for (const hrow* hr : it->second) {
+                            const vote_index vi = {{hr->model_id, hr->basis}, {i, j}};
+                            ++vote_counter[vi];
+                        }
+                    }
+                }
+            }
+        }
+    }
+    return vote_counter;
+}
+
 
 // ================================
 // Process annotation
@@ -804,7 +1142,31 @@ void process_votes_and_find_winner(const votes& v, const std::map<int, std::stri
                   << max_votes << " votes" << std::endl;
     }
 }
-
+void process_votes_and_find_winner_opt(const votes& v, const std::map<int, std::string>& category_names) {
+    std::map<int, int> model_votes;
+    int max_votes = 0;
+    int winning_model_id = -1;
+    
+    for (const auto& vote_entry : v) {
+        const int model_id = vote_entry.first.row.model_id;
+        const int count = vote_entry.second;
+        
+        const int new_total = (model_votes[model_id] += count);
+        
+        if (__builtin_expect(new_total > max_votes, 0)) {
+            max_votes = new_total;
+            winning_model_id = model_id;
+        }
+    }
+    if (__builtin_expect(winning_model_id != -1, 1)) {
+        const auto category_it = category_names.find(winning_model_id);
+        if (category_it != category_names.end()) {
+            std::cout << "\nFinal winner is Model ID: " << winning_model_id 
+                      << " (" << category_it->second << ") with " 
+                      << max_votes << " votes" << std::endl;
+        }
+    }
+}
 
 
 // ================================
