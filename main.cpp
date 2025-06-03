@@ -29,8 +29,16 @@
 using json = nlohmann::json;
 namespace fs = std::filesystem;
 
+#define MODEL_POINTS(m) (m.points.data())
+#define MODEL_LEN(m) (m.points.size())
+#define MODEL_FREE(m) /* no-op */
+#define MODEL_SET_LEN(m, N);
+#define MODEL_ALLOC(m, N) m.points.resize(N);
+
 #if   OPT_LEVEL == 1
   #define BUILD_TRS_HASH_OPT  build_TRS_hash_opt1
+  #define GET_MAX_POINTS_OPT  get_max_points_opt1
+  #define TRANSFORM_MODEL_OPT transform_model_opt1
 #elif OPT_LEVEL == 2
   #define BUILD_TRS_HASH_OPT  build_TRS_hash_opt2
 #elif OPT_LEVEL == 3
@@ -39,6 +47,8 @@ namespace fs = std::filesystem;
   #define BUILD_TRS_HASH_OPT  build_TRS_hash_opt4
 #else
   #define BUILD_TRS_HASH_OPT  build_TRS_hash
+  #define GET_MAX_POINTS_OPT  get_max_points
+  #define TRANSFORM_MODEL_OPT transform_model
 #endif
 
 // ================================
@@ -52,11 +62,10 @@ typedef struct {
 } point;
 
 // Structure to represent a model with its points and metadata
-typedef struct {
-    int model_id;    // Unique identifier for the object
-    point* points;   // Array of feature points
-    int len;         // Number of points
-} model;
+typedef  struct {
+    int model_id;                  // Unique ID
+    std::vector<point> points;     // Automatically managed array
+}model;
 
 // Structure for transformed coordinates and bin size
 typedef struct {
@@ -213,7 +222,7 @@ point rotate_around(const point& p, const point& center, double angle_rad) {
 void transform_model(model& m, double tx = 0.0, double ty = 0.0,double center_x = 0.0, double center_y = 0.0, double angle_rad = 0.0, double scaling = 1.0) {
     point basis1 = {m.points[0].x, m.points[0].y};
     point basis2 = {m.points[1].x, m.points[1].y};
-    for (int i = 0; i < m.len; ++i) {
+    for (int i = 0; i < MODEL_LEN(m); ++i) {
         point p = m.points[i];
 
         // Translate
@@ -225,7 +234,7 @@ void transform_model(model& m, double tx = 0.0, double ty = 0.0,double center_x 
         // Scale relative to basis points
         if (scaling != 1.0 ) {
             // Use first two points as basis if available
-            if (m.len >= 2) {
+            if (MODEL_LEN(m)>= 2) {
                 p = scale_point_relative(p, basis1, basis2, scaling); // Assuming uniform scaling for now
             }
         }
@@ -233,6 +242,51 @@ void transform_model(model& m, double tx = 0.0, double ty = 0.0,double center_x 
         m.points[i] = p;
     }
 }
+
+void transform_model_opt1(model& m, double tx = 0.0, double ty = 0.0,
+                     double center_x = 0.0, double center_y = 0.0,
+                     double angle_rad = 0.0, double scaling = 1.0) {
+
+    bool do_scale = (scaling != 1.0 && MODEL_LEN(m) >= 2);
+    point basis1, basis2;
+
+    if (do_scale) {
+        basis1 = m.points[0];
+        basis2 = m.points[1];
+    }
+
+    double cos_angle = std::cos(angle_rad);
+    double sin_angle = std::sin(angle_rad);
+
+    for (auto& p : m.points) {
+        double x = p.x;
+        double y = p.y;
+
+        // Translate
+        if ((tx != 0.0 || ty != 0.0)) {
+            x += tx;
+            y += ty;
+        }
+
+        // Rotate around center
+        if ((angle_rad != 0.0)) {
+            x = (x - center_x) * cos_angle - (y - center_y) * sin_angle + center_x;
+            y = (x - center_x) * sin_angle + (y - center_y) * cos_angle + center_y;
+        }
+
+        // Scale relative to midpoint of basis points
+        if (do_scale) {
+            x = (x - 0.5 * (basis1.x + basis2.x)) * scaling + 0.5 * (basis1.x + basis2.x);
+            y = (y - 0.5 * (basis1.y + basis2.y)) * scaling + 0.5 * (basis1.y + basis2.y);
+        }
+
+        // Write back to point
+        p.x = x;
+        p.y = y;
+    }
+}
+
+
 
 
 // ================================
@@ -309,7 +363,7 @@ void visualize_model(const model& m, int width, int height, const std::string& w
     cv::rectangle(canvas, cv::Point(0, 0), cv::Point(width - 1, height - 1), black, 2);
 
     // Draw points and lines
-    for (int i = 0; i < m.len; ++i) {
+    for (int i = 0; i <  MODEL_LEN(m); ++i) {
         point pt = m.points[i];
         cv::Point cv_pt((int)pt.x, (int)pt.y);
         cv::circle(canvas, cv_pt, radius, blue, cv::FILLED);
@@ -321,9 +375,9 @@ void visualize_model(const model& m, int width, int height, const std::string& w
     }
 
     // Optionally close the shape
-    if (m.len > 1) {
+    if (MODEL_LEN(m) > 1) {
         point first = m.points[0];
-        point last = m.points[m.len - 1];
+        point last = m.points[MODEL_LEN(m) - 1];
         cv::line(canvas, cv::Point((int)last.x, (int)last.y), cv::Point((int)first.x, (int)first.y), blue, thickness);
     }
 
@@ -332,35 +386,55 @@ void visualize_model(const model& m, int width, int height, const std::string& w
     cv::waitKey(0);
 }
 
-
-// get_max_points should give back like similar distributed points aloing the segmentation points, so when we only want 20 points and have 200 it should tzake every 10th
-// Takes a model and returns a model with max_points evenly distributed points
 model get_max_points(const model& m, int max_points) {
     model result;
     result.model_id = m.model_id;
-    result.len = max_points;
-    result.points = new point[max_points];
+    MODEL_ALLOC(result,max_points);
 
     // If we already have fewer points than max_points, just copy them
-    if (m.len <= max_points) {
-        result.len = m.len;
-        for (int i = 0; i < m.len; i++) {
+    if (MODEL_LEN(m) <= max_points) {
+        MODEL_ALLOC(result,MODEL_LEN(m));
+        for (int i = 0; i < MODEL_LEN(m); i++) {
             result.points[i] = m.points[i];
         }
         return result;
     }
 
     // Calculate stride to get evenly distributed points
-    double stride = (double)m.len / max_points;
+    double stride = (double)MODEL_LEN(m)/ max_points;
 
     // Sample points at regular intervals
     for (int i = 0; i < max_points; i++) {
         int idx = (int)(i * stride);
         // Ensure we don't go out of bounds
-        if (idx >= m.len) idx = m.len - 1;
+        if (idx >= MODEL_LEN(m)) idx =  MODEL_LEN(m) - 1;
         result.points[i] = m.points[idx];
     }
+    return result;
+}
 
+// get_max_points should give back like similar distributed points aloing the segmentation points, so when we only want 20 points and have 200 it should tzake every 10th
+// Takes a model and returns a model with max_points evenly distributed points
+model get_max_points_opt1(const model& m, int max_points) {
+    model result;
+    result.model_id = m.model_id;
+
+    int input_len = MODEL_LEN(m);
+
+    // If we already have fewer points than max_points, just copy them
+    if (input_len <= max_points) {
+        result.points = m.points;  // vector copy
+        return result;
+    }
+
+    result.points.reserve(max_points); //avoids initialization
+    double stride = static_cast<double>(input_len) / max_points;
+
+    // Sample points at regular intervals
+    for (int i = 0; i < max_points; ++i) {
+        int idx = std::min(static_cast<int>(i * stride), input_len - 1);
+        result.points.push_back(m.points[idx]);
+    }
 
     return result;
 }
@@ -408,13 +482,12 @@ bin_pair transform(point p1, point p2, point p) {
 // ================================
 // Build geometric hash table
 // ================================
-
 void build_TRS_hash(model& m, double bin_size, hash_table& master_hash) {
-    for (int i = 0; i < m.len; ++i) {
-        for (int j = i + 1; j < m.len; ++j) {
+    for (int i = 0; i <  MODEL_LEN(m); ++i) {
+        for (int j = i + 1; j <  MODEL_LEN(m); ++j) {
             point p1 = m.points[i], p2 = m.points[j];
 
-            for (int k = 0; k < m.len; ++k) {
+            for (int k = 0; k <  MODEL_LEN(m); ++k) {
                 if (k == i || k == j) continue;
 
                 bin_pair binned = transform(p1, p2, m.points[k]);
@@ -436,8 +509,8 @@ void build_TRS_hash(model& m, double bin_size, hash_table& master_hash) {
 void build_TRS_hash_opt1(model& m, double bin_size, hash_table& master_hash) {
     const double inv_bin_size = 1.0 / bin_size;  // Strength reduction
 
-    for (int i = 0; i < m.len; ++i) {
-        for (int j = i + 1; j < m.len; ++j) {
+    for (int i = 0; i <  MODEL_LEN(m); ++i) {
+        for (int j = i + 1; j <  MODEL_LEN(m); ++j) {
             const point& p1 = m.points[i];  // Avoid copy
             const point& p2 = m.points[j];
 
@@ -454,7 +527,7 @@ void build_TRS_hash_opt1(model& m, double bin_size, hash_table& master_hash) {
             const double my = 0.5 * (p1.y + p2.y);
             const double scale_factor = 2.0 / len;
 
-            for (int k = 0; k < m.len; ++k) {
+            for (int k = 0; k <  MODEL_LEN(m); ++k) {
                 if (k == i || k == j) continue;
 
                 const point& p = m.points[k];
@@ -486,18 +559,18 @@ void build_TRS_hash_opt2(model& m, double bin_size, hash_table& master_hash) {
     const double inv_bin_size = 1.0 / bin_size;
 
     // Pre-allocate memory for points to improve cache locality
-    std::vector<double> x_coords(m.len);
-    std::vector<double> y_coords(m.len);
-    for (int i = 0; i < m.len; ++i) {
+    std::vector<double> x_coords( MODEL_LEN(m));
+    std::vector<double> y_coords( MODEL_LEN(m));
+    for (int i = 0; i <  MODEL_LEN(m); ++i) {
         x_coords[i] = m.points[i].x;
         y_coords[i] = m.points[i].y;
     }
 
-    for (int i = 0; i < m.len; ++i) {
+    for (int i = 0; i <  MODEL_LEN(m); ++i) {
         const double p1_x = x_coords[i];
         const double p1_y = y_coords[i];
 
-        for (int j = i + 1; j < m.len; ++j) {
+        for (int j = i + 1; j <  MODEL_LEN(m); ++j) {
             const double p2_x = x_coords[j];
             const double p2_y = y_coords[j];
 
@@ -514,10 +587,10 @@ void build_TRS_hash_opt2(model& m, double bin_size, hash_table& master_hash) {
             const double my = 0.5 * (p1_y + p2_y);
             const double scale_factor = 2.0 / len;
 
-            for (int k = 0; k < m.len; ++k) {
+            for (int k = 0; k <  MODEL_LEN(m); ++k) {
                 if (k == i || k == j) continue;
 
-                if (k + 1 < m.len && k + 1 != i && k + 1 != j) {
+                if (k + 1 <  MODEL_LEN(m) && k + 1 != i && k + 1 != j) {
                     __builtin_prefetch(&x_coords[k + 1], 0, 1);
                     __builtin_prefetch(&y_coords[k + 1], 0, 1);
                 }
@@ -548,22 +621,22 @@ void build_TRS_hash_opt3(model& m, double bin_size, hash_table& master_hash) {
     const double inv_bin_size = 1.0 / bin_size;
 
     // Convert to Structure of Arrays (SoA) for better cache locality and vectorization
-    std::vector<double> x_coords(m.len);
-    std::vector<double> y_coords(m.len);
-    for (int i = 0; i < m.len; ++i) {
+    std::vector<double> x_coords( MODEL_LEN(m));
+    std::vector<double> y_coords( MODEL_LEN(m));
+    for (int i = 0; i <  MODEL_LEN(m); ++i) {
         x_coords[i] = m.points[i].x;
         y_coords[i] = m.points[i].y;
     }
 
     // Pre-allocate memory for common basis pairs to reduce allocations
     std::vector<hrow*> basis_entries;
-    basis_entries.reserve(m.len * (m.len - 1) / 2);
+    basis_entries.reserve( MODEL_LEN(m) * ( MODEL_LEN(m) - 1) / 2);
 
-    for (int i = 0; i < m.len; ++i) {
+    for (int i = 0; i <  MODEL_LEN(m); ++i) {
         const double p1_x = x_coords[i];
         const double p1_y = y_coords[i];
 
-        for (int j = i + 1; j < m.len; ++j) {
+        for (int j = i + 1; j <  MODEL_LEN(m); ++j) {
             const double p2_x = x_coords[j];
             const double p2_y = y_coords[j];
 
@@ -585,11 +658,11 @@ void build_TRS_hash_opt3(model& m, double bin_size, hash_table& master_hash) {
             basis_entries.push_back(basis_entry);
 
             // Process points in batches for better cache utilization
-            for (int k = 0; k < m.len; ++k) {
+            for (int k = 0; k <  MODEL_LEN(m); ++k) {
                 if (k == i || k == j) continue;
 
                 // Prefetch next points
-                if (k + 4 < m.len) {
+                if (k + 4 <  MODEL_LEN(m)) {
                     __builtin_prefetch(&x_coords[k + 4], 0, 1);
                     __builtin_prefetch(&y_coords[k + 4], 0, 1);
                 }
@@ -624,22 +697,22 @@ void build_TRS_hash_opt4(model& m, double bin_size, hash_table& master_hash) {
     const double inv_bin_size = 1.0 / bin_size;
 
     // Allocate aligned memory
-    double* x_coords = (double*)_mm_malloc(m.len * sizeof(double), 32);
-    double* y_coords = (double*)_mm_malloc(m.len * sizeof(double), 32);
+    double* x_coords = (double*)_mm_malloc( MODEL_LEN(m) * sizeof(double), 32);
+    double* y_coords = (double*)_mm_malloc( MODEL_LEN(m) * sizeof(double), 32);
 
-    for (int i = 0; i < m.len; ++i) {
+    for (int i = 0; i <  MODEL_LEN(m); ++i) {
         x_coords[i] = m.points[i].x;
         y_coords[i] = m.points[i].y;
     }
 
     const int vec_size = 4;
-    const int aligned_len = m.len - (m.len % vec_size);
+    const int aligned_len =  MODEL_LEN(m) - ( MODEL_LEN(m) % vec_size);
 
-    for (int i = 0; i < m.len; ++i) {
+    for (int i = 0; i <  MODEL_LEN(m); ++i) {
         const double p1_x = x_coords[i];
         const double p1_y = y_coords[i];
 
-        for (int j = i + 1; j < m.len; ++j) {
+        for (int j = i + 1; j <  MODEL_LEN(m); ++j) {
             const double p2_x = x_coords[j];
             const double p2_y = y_coords[j];
 
@@ -709,7 +782,7 @@ void build_TRS_hash_opt4(model& m, double bin_size, hash_table& master_hash) {
             }
 
             // Handle remainder
-            for (int k = aligned_len; k < m.len; ++k) {
+            for (int k = aligned_len; k <  MODEL_LEN(m); ++k) {
                 if (k == i || k == j) continue;
 
                 const double tx = x_coords[k] - mx;
@@ -736,13 +809,14 @@ void build_TRS_hash_opt4(model& m, double bin_size, hash_table& master_hash) {
 }
 
 
+
 // ================================
 // Match scene points against hash table
 // ================================
 
 // Returns votes for potential matches
-votes match_scene_TRS(point* scene_points, int m, hash_table& htable, double bin_size) {
-    votes vote_counter;
+votes match_scene_TRS( std::vector<point>& scene_points, int m, hash_table& htable, double bin_size) {
+   votes vote_counter;
     // Similar to build_TRS_hash, but looks up in hash table instead of storing
     for (int i = 0; i < m; ++i) {
         for (int j = i + 1; j < m; ++j) {
@@ -764,9 +838,10 @@ votes match_scene_TRS(point* scene_points, int m, hash_table& htable, double bin
         }
     }
     return vote_counter;
-}
+} 
+
 // This version uses the stage 1 optimizations 
-votes match_scene_TRS_opt1(point* scene_points, int m, hash_table& htable, double bin_size) {
+votes match_scene_TRS_opt1(std::vector<point>& scene_points, int m, hash_table& htable, double bin_size) {
     votes vote_counter;
     
     // Stage 1: Strength reduction - precompute division
@@ -817,7 +892,7 @@ votes match_scene_TRS_opt1(point* scene_points, int m, hash_table& htable, doubl
     return vote_counter;
 }
 // This version uses the stage 2 optimizations 
-votes match_scene_TRS_opt2(point* scene_points, int m, hash_table& htable, double bin_size) {
+votes match_scene_TRS_opt2(std::vector<point>& scene_points, int m, hash_table& htable, double bin_size) {
     votes vote_counter;
     
     const double inv_bin_size = 1.0 / bin_size;
@@ -886,7 +961,7 @@ votes match_scene_TRS_opt2(point* scene_points, int m, hash_table& htable, doubl
     return vote_counter;
 }
 // This version uses the stage 3 optimizations 
-votes match_scene_TRS_opt3(point* scene_points, int m, hash_table& htable, double bin_size) {
+votes match_scene_TRS_opt3(std::vector<point>& scene_points, int m, hash_table& htable, double bin_size) {
     votes vote_counter;
     
     const double inv_bin_size = 1.0 / bin_size;
@@ -960,7 +1035,7 @@ votes match_scene_TRS_opt3(point* scene_points, int m, hash_table& htable, doubl
     return vote_counter;
 }
 //Additionally stage 4 opt, best one with average speedup of 1.5x compared to the original version using our new hash table.
-votes match_scene_TRS_op4(point* scene_points, int m, hash_table& htable, double bin_size) {
+votes match_scene_TRS_op4(std::vector<point>& scene_points, int m, hash_table& htable, double bin_size) {
     votes vote_counter;
     
     const double inv_bin_size = 1.0 / bin_size;
@@ -1095,8 +1170,7 @@ model process_annotation(const json& annots) {
     // Create and populate model struct
     model m;
     m.model_id = model_id;
-    m.len = num_points;
-    m.points = new point[num_points];
+    MODEL_ALLOC(m,num_points);
 
     // Extract x,y coordinates
     for (int i = 0; i < num_points; ++i) {
@@ -1204,8 +1278,7 @@ void warmup_phase(double bin_size) {
     for (int i = 0; i < TOTAL_MODELS; ++i) {
         model m;
         m.model_id = base_model_id + i;
-        m.len = NUM_POINTS_PER_MODEL;
-        m.points = new point[NUM_POINTS_PER_MODEL];
+        MODEL_ALLOC(m,NUM_POINTS_PER_MODEL)
 
         for (int p = 0; p < NUM_POINTS_PER_MODEL; ++p) {
             m.points[p].x = dist_x(rng);
@@ -1218,32 +1291,32 @@ void warmup_phase(double bin_size) {
 
     // === 2. Hash the models after reduction ===
     for (const model& m : all_models) {
-        model reduced = get_max_points(m, MAX_POINTS_TRAIN);
+        model reduced = GET_MAX_POINTS_OPT(m, MAX_POINTS_TRAIN);
         BUILD_TRS_HASH_OPT(reduced, bin_size, warmup_hash);
-        delete[] reduced.points;
+        MODEL_FREE(reduced);
     }
 
     // === 3. Test using 10 transformed models ===
     for (int i = 0; i < NUM_TEST_MODELS; ++i) {
         model base = all_models[i];
-        model test = get_max_points(base, MAX_POINTS_TEST);
+        model test = GET_MAX_POINTS_OPT(base, MAX_POINTS_TEST);
 
-        transform_model(test, tx, ty, center_x, center_y, angle, scale);
+        TRANSFORM_MODEL_OPT(test, tx, ty, center_x, center_y, angle, scale);
 
-        votes v = match_scene_TRS(test.points, test.len, warmup_hash, bin_size);
+        votes v = match_scene_TRS(test.points, MODEL_LEN(test), warmup_hash, bin_size);
 
         std::cout << "\n[Warmup Match] Model ID: " << test.model_id
                   << " (" << local_categories[test.model_id] << ")";
 
         process_votes_and_find_winner(v, local_categories);
 
-        delete[] test.points;
-        delete[] base.points;
+        MODEL_FREE(test);
+        MODEL_FREE(base);
     }
 
     // === Cleanup remaining unused models ===
     for (int i = NUM_TEST_MODELS; i < TOTAL_MODELS; ++i) {
-        delete[] all_models[i].points;
+        MODEL_FREE(all_models[i]);
     }
 
     std::cout << "\n=== Warmup Phase Completed ===\n";
@@ -1329,7 +1402,7 @@ int main() {
     // First loop - Process points and get max points
     for (auto& [img_file, annots] : annotations.items()) {
         model m = process_annotation(annots);
-        m = get_max_points(m, MAX_POINTS_TRAIN);
+        m = GET_MAX_POINTS_OPT(m, MAX_POINTS_TRAIN);
         processed_models.push_back(m);
     }
 
@@ -1339,7 +1412,7 @@ int main() {
     std::cout << "\nBuilding hash table" << std::endl;
     for (auto& m : processed_models) {
         BUILD_TRS_HASH_OPT(m, bin_size, master_hash);
-        delete[] m.points;
+        MODEL_FREE(m);
     }
 
     std::cout << "\nHash table built" << std::endl;
@@ -1368,18 +1441,19 @@ int main() {
         int model_id = test_annot[0]["id"];
 
         // Max points
-        test_model = get_max_points(test_model, MAX_POINTS_TEST);
+        test_model = GET_MAX_POINTS_OPT(test_model, MAX_POINTS_TEST);
 
         // Visualize the points in the model
         //visualize_model(test_model,width,height,"test_model");
 
         // Apply all transformations to the test model
-        transform_model(test_model, tx, ty, center_x, center_y, angle, scale);
+        
+        (test_model, tx, ty, center_x, center_y, angle, scale);
 
         // Visualize the points in the model
         //visualize_model(test_model,width,height,"test_model_after_transform");
 
-        votes v = match_scene_TRS(test_model.points, test_model.len, master_hash, bin_size);
+        votes v = match_scene_TRS(test_model.points, MODEL_LEN(test_model), master_hash, bin_size);
 
         // Call function to process votes and find winner
         process_votes_and_find_winner(v, category_names);
@@ -1388,7 +1462,7 @@ int main() {
         std::cout << "Ground truth Model ID: " << model_id << std::endl;
 
         // Clean up
-        delete[] test_model.points;
+        MODEL_FREE(test_model);
         count++;
 
     }
