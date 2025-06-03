@@ -41,15 +41,22 @@ namespace fs = std::filesystem;
   #define TRANSFORM_MODEL_OPT transform_model_opt1
 #elif OPT_LEVEL == 2
   #define BUILD_TRS_HASH_OPT  build_TRS_hash_opt2
+  #define GET_MAX_POINTS_OPT  get_max_points_opt1
+  #define TRANSFORM_MODEL_OPT transform_model_opt1
 #elif OPT_LEVEL == 3
   #define BUILD_TRS_HASH_OPT  build_TRS_hash_opt3
+  #define GET_MAX_POINTS_OPT  get_max_points_opt1
+  #define TRANSFORM_MODEL_OPT transform_model_opt1
 #elif OPT_LEVEL == 4
   #define BUILD_TRS_HASH_OPT  build_TRS_hash_opt4
+  #define GET_MAX_POINTS_OPT  get_max_points_opt1
+  #define TRANSFORM_MODEL_OPT transform_model_opt1
 #else
   #define BUILD_TRS_HASH_OPT  build_TRS_hash
   #define GET_MAX_POINTS_OPT  get_max_points
   #define TRANSFORM_MODEL_OPT transform_model
 #endif
+
 
 // ================================
 // Structs 
