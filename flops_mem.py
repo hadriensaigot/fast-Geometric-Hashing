@@ -3,11 +3,8 @@ from sympy import symbols, lambdify
 # Define symbolic variables
 K, N = symbols('K N')
 
-# --- Define your FLOPs and Memory expressions here ---
-# You can change these expressions later as needed
-
 flops_baseline = K * (17 + 3 * N + 41 * N**3)
-mem_baseline = K * (814 + 4 * N + N**2 + 5 * N**3)  # Na=100 placeholder
+mem_baseline = K * (814 + 4 * N + N**2 + 5 * N**3)  
 
 flops_opt1 = K * (17 + 3 * N + 38 * N**2 + 7 * N**3)
 mem_opt1 = K * (812 + 3 * N + 2.5 * N**2 + 2.5 * N**3)
