@@ -14,7 +14,6 @@ data_artificial/images/**
 #No jpeg files
 *.jpeg
 *.jpg 
-*.png
 *.gif
 *.bmp
 *.tiff

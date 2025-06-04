@@ -42,16 +42,16 @@ def plot_roofline():
     ax.set_ylim(1/256, 32)
 
     xticks_vals = [1/8, 1/4, 1/2, 1, 2]
-    yticks_vals = [1/256,1/128,1/64,1/32,1/16,1/8,1/4,1/2,1,2,4,8,16,32]
+    yticks_vals = [1/512,1/256,1/128,1/64,1/32,1/16,1/8,1/4,1/2,1,2,4,8,16,32]
     ax.set_xticks(xticks_vals)
     ax.set_xticklabels(['1/8','1/4','1/2','1','2'])
     ax.set_yticks(yticks_vals)
-    ax.set_yticklabels(['1/256','1/128','1/64','1/32','1/16','1/8','1/4','1/2','1','2','4','8','16','32'])
+    ax.set_yticklabels(['1/512','1/256','1/128','1/64','1/32','1/16','1/8','1/4','1/2','1','2','4','8','16','32'])
     ax.tick_params(axis='both', which='minor', bottom=False, top=False, left=False, right=False)
 
-    ax.set_xlabel('Operational Intensity [flops/byte]', fontsize=12)
-    ax.set_ylabel('Performance [flops/cycle]', fontsize=12)
-    ax.set_title('Roofline Plot', fontsize=14, fontweight='bold')
+    ax.set_xlabel('Operational Intensity [flops/byte]', fontsize=11)
+    ax.set_ylabel('Performance [flops/cycle]', fontsize=11)
+    ax.set_title('Roofline Plot', fontsize=11, fontweight='bold')
     ax.grid(True, which='both', axis='both', linestyle='-', linewidth=0.7, color='white')
     ax.set_facecolor('#f0f0f0')
 

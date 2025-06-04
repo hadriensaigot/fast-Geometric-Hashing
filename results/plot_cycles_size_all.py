@@ -7,8 +7,8 @@ def plot_cycles_vs_grid_size():
     directory = 'measurments'
     data = []
 
-    # Get all CSV files, sorted alphabetically
-    csv_files = sorted([f for f in os.listdir(directory) if f.endswith('.csv')])
+    # Only use CSV files that start with 'benchmark'
+    csv_files = sorted([f for f in os.listdir(directory) if f.startswith('benchmark') and f.endswith('.csv')])
 
     # Use your labels for the first few, then fallback to filename
     labels = [
