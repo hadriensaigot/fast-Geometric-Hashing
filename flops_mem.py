@@ -55,7 +55,7 @@ def calculate_flops_and_memory(K_val, N_val, num_test_img_val, num_test_points_v
 # --- Entry Point ---
 if __name__ == "__main__":
     # Set your values here
-    K = 200          # number of train images (from 200_annotations.json)
+    K = 143        # number of train images (from 200_annotations.json)
     N = 70           # number of points to hash per train image
     num_test_img = 30      # number of test images (NUM_TEST_IMAGES)
     num_test_points = 100  # number of points per test image (MAX_POINTS_TEST)

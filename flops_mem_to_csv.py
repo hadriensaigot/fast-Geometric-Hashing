@@ -40,7 +40,7 @@ mem_funcs = [
 labels = ["baseline", "opt1", "opt2", "opt3", "opt4"]
 
 # Set your values here
-K_val = 200          # number of train images
+K_val = 143         # number of train images
 num_test_img_val = 30      # number of test images
 
 for i, label in enumerate(labels):
