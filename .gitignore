@@ -34,9 +34,6 @@ data_artificial/images/**
 # Ignore also the zip files
 *.zip
 
-# Ignore py scripts
-*.py 
-
 # Ignore DS_Store
 *.DS_Store
 .DS_Store
