@@ -53,7 +53,7 @@ def calculate_flops_and_memory(K_val, N_val):
 # --- Entry Point ---
 if __name__ == "__main__":
     # Set your values here
-    K = 100
-    N = 50
+    K = 143 # number of train images
+    N = 70 # number of point to hash per train image
 
     calculate_flops_and_memory(K, N)
