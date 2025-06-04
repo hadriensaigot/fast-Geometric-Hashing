@@ -1463,7 +1463,7 @@ int main() {
 
         // Apply all transformations to the test model
         
-        (test_model, tx, ty, center_x, center_y, angle, scale);
+        TRANSFORM_MODEL_OPT(test_model, tx, ty, center_x, center_y, angle, scale);
 
         // Visualize the points in the model
         //visualize_model(test_model,width,height,"test_model_after_transform");
