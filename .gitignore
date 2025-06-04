@@ -3,6 +3,7 @@ master_hash
 
 # Ignore all files in data_max, where alll images are stored
 data_max/**
+results_max/**
 
 # Ignore all files in data where the selected images are stored
 data/**
@@ -20,7 +21,6 @@ data_artificial/images/**
 *.ico
 *.webp
 *.json
-*.csv
 *.txt
 
 # No zip files
