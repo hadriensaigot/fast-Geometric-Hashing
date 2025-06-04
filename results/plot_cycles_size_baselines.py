@@ -18,13 +18,14 @@ def plot_cycles_vs_grid_size():
         data.append((label, points, cycles))
 
     # Custom colors (extend or cycle as needed)
+    # Colors (cycle if more lines)
     colors = [
-        '#56B4E9',  # light blue (baseline old hash map)
-        '#ffb380',  # light orange (baseline new hash map)
-        '#ff7f50',  # coral (Opt1)
-        '#ff4c4c',  # bright red (Opt2)
-        '#8B0000',  # dark red (Opt3, darker than before)
-        '#800000'   # maroon (Opt4, already good)
+        '#6BAED6',  # light blue – Baseline (old hash map)
+        '#FFB380',  # light orange – Baseline (new hash map)
+        '#FF7F50',  # coral – Opt1
+        '#FF4C4C',  # bright red – Opt2
+        '#B22222',  # firebrick – Opt3
+        '#3A0F0F'   # maroon – Opt4
     ]
 
 
@@ -32,30 +33,20 @@ def plot_cycles_vs_grid_size():
 
     for i, (label, points, cycles) in enumerate(data):
         plt.plot(points, cycles, 'o--', color=colors[i % len(colors)], label=label, linewidth=1, markersize=4)
-        # Place label in the middle of the line, above or below, and adjust left/right
-        mid_idx = len(points) // 2
-        x = points.iloc[mid_idx]
-        y = cycles.iloc[mid_idx]
-        if i == 0:
-            x_label = x * 0.65  # Move left
-            y_label = y * 1.0   # Above
-        else:
-            x_label = x * 1.15  # Move right
-            y_label = y * 0.4   # Below
-        plt.text(x_label, y_label, label, color=colors[i % len(colors)],
-                 fontsize=11, fontweight='bold', ha='center', va='center')
+        # Removed in-plot text labels
 
     plt.xlim(0, 80)  # Set x-axis limits from 0 to 80
     plt.yscale('log')  # Keep y-axis logarithmic
     plt.xlabel('Number of Points', fontsize=11, fontweight='normal')
     plt.ylabel('Total Cycles', fontsize=11, fontweight='normal')
-    plt.title('unordered_map vs unordered_flat_map', fontsize=11, fontweight='bold')
+    plt.title('Unordered Map vs Unordered Flat Map', fontsize=11, fontweight='bold')
     plt.grid(True, which='major', axis='x', linestyle='-', linewidth=0.4, color='white')
 
     plt.grid(True, which='major', axis='y', linestyle='-', linewidth=0.4, color='white')
 
     plt.gca().set_facecolor('#f0f0f0')        # Lighter plot background
 
+    plt.legend(loc='lower right', fontsize=10, frameon=True)
 
     plt.tight_layout()
     plt.show()
