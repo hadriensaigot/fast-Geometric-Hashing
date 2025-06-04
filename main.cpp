@@ -313,6 +313,14 @@ bool operator<(const vote_index& a, const vote_index& b) {
 bool operator==(const bin_pair& a, const bin_pair& b) {
     return (int)a.rx == (int)b.rx && (int)a.ry == (int)b.ry;
 }
+// equality operator for vote_index
+bool operator==(const vote_index& a, const vote_index& b) {
+    return a.row.model_id == b.row.model_id &&
+           a.row.basis.i == b.row.basis.i &&
+           a.row.basis.j == b.row.basis.j &&
+           a.ij.i == b.ij.i &&
+           a.ij.j == b.ij.j;
+}
 
 // ================================
 // Hash function
