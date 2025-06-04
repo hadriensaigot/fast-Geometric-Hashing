@@ -142,12 +142,7 @@ Each optimization level builds upon the previous one, with Level 4 providing the
 
 Compile
 
-g++ -std=c++17 -O2  -mavx -mfma main.cpp \
-  -DOPT_LEVEL=4 \
-  -I/usr/local/include/opencv4 -L/usr/local/lib \
-  -lopencv_core -lopencv_imgproc -lopencv_highgui -lopencv_features2d \
-  -lboost_serialization \
-  -o test
+g++ -std=c++17 -O2 -march=native -DOPT_LEVEL=4 $(pkg-config --cflags opencv4) main.cpp $(pkg-config --libs opencv4) -lboost_serialization -o test
 
 Different Optimization level
 
@@ -165,12 +160,7 @@ Complete run
 
 Compile
 
-g++ -std=c++17 -O2  -mavx -mfma hashing.cpp \
-  -DOPT_LEVEL=4 \
-  -I/usr/local/include/opencv4 -L/usr/local/lib \
-  -lopencv_core -lopencv_imgproc -lopencv_highgui -lopencv_features2d \
-  -lboost_serialization \
-  -o test
+g++ -std=c++17 -O2 -march=native -DOPT_LEVEL=4 $(pkg-config --cflags opencv4) main.cpp $(pkg-config --libs opencv4) -lboost_serialization -o test
 
 Different Optimization level
 
