@@ -35,27 +35,35 @@ namespace fs = std::filesystem;
 #define MODEL_SET_LEN(m, N);
 #define MODEL_ALLOC(m, N) m.points.resize(N);
 
+
 #if   OPT_LEVEL == 1
   #define BUILD_TRS_HASH_OPT  build_TRS_hash_opt1
   #define GET_MAX_POINTS_OPT  get_max_points_opt1
   #define TRANSFORM_MODEL_OPT transform_model_opt1
+  #define MATCH_SCENE_TRS_OPT match_scene_TRS_opt1
 #elif OPT_LEVEL == 2
   #define BUILD_TRS_HASH_OPT  build_TRS_hash_opt2
   #define GET_MAX_POINTS_OPT  get_max_points_opt1
   #define TRANSFORM_MODEL_OPT transform_model_opt1
+  #define MATCH_SCENE_TRS_OPT match_scene_TRS_opt2
 #elif OPT_LEVEL == 3
   #define BUILD_TRS_HASH_OPT  build_TRS_hash_opt3
   #define GET_MAX_POINTS_OPT  get_max_points_opt1
   #define TRANSFORM_MODEL_OPT transform_model_opt1
+  #define MATCH_SCENE_TRS_OPT match_scene_TRS_opt3
 #elif OPT_LEVEL == 4
   #define BUILD_TRS_HASH_OPT  build_TRS_hash_opt4
   #define GET_MAX_POINTS_OPT  get_max_points_opt1
   #define TRANSFORM_MODEL_OPT transform_model_opt1
+  #define MATCH_SCENE_TRS_OPT match_scene_TRS_opt4
 #else
   #define BUILD_TRS_HASH_OPT  build_TRS_hash
   #define GET_MAX_POINTS_OPT  get_max_points
   #define TRANSFORM_MODEL_OPT transform_model
+  #define MATCH_SCENE_TRS_OPT match_scene_TRS
 #endif
+
+
 
 
 // ================================
@@ -275,10 +283,12 @@ void transform_model_opt1(model& m, double tx = 0.0, double ty = 0.0,
             y += ty;
         }
 
-        // Rotate around center
+        // Rotate around center 
         if ((angle_rad != 0.0)) {
-            x = (x - center_x) * cos_angle - (y - center_y) * sin_angle + center_x;
-            y = (x - center_x) * sin_angle + (y - center_y) * cos_angle + center_y;
+            double original_x = x;  // Store original x before modification
+            x = (original_x - center_x) * cos_angle - (y - center_y) * sin_angle + center_x;
+            y = (original_x - center_x) * sin_angle + (y - center_y) * cos_angle + center_y;
+            //   ^ Now uses original x value
         }
 
         // Scale relative to midpoint of basis points
@@ -292,6 +302,7 @@ void transform_model_opt1(model& m, double tx = 0.0, double ty = 0.0,
         p.y = y;
     }
 }
+
 
 
 
@@ -1050,7 +1061,7 @@ votes match_scene_TRS_opt3(std::vector<point>& scene_points, int m, hash_table& 
     return vote_counter;
 }
 //Additionally stage 4 opt, best one with average speedup of 1.5x compared to the original version using our new hash table.
-votes match_scene_TRS_op4(std::vector<point>& scene_points, int m, hash_table& htable, double bin_size) {
+votes match_scene_TRS_opt4(std::vector<point>& scene_points, int m, hash_table& htable, double bin_size) {
     votes vote_counter;
     
     const double inv_bin_size = 1.0 / bin_size;
@@ -1318,7 +1329,7 @@ void warmup_phase(double bin_size) {
 
         TRANSFORM_MODEL_OPT(test, tx, ty, center_x, center_y, angle, scale);
 
-        votes v = match_scene_TRS(test.points, MODEL_LEN(test), warmup_hash, bin_size);
+        votes v = MATCH_SCENE_TRS_OPT(test.points, MODEL_LEN(test), warmup_hash, bin_size);
 
         std::cout << "\n[Warmup Match] Model ID: " << test.model_id
                   << " (" << local_categories[test.model_id] << ")";
@@ -1468,7 +1479,7 @@ int main() {
         // Visualize the points in the model
         //visualize_model(test_model,width,height,"test_model_after_transform");
 
-        votes v = match_scene_TRS(test_model.points, MODEL_LEN(test_model), master_hash, bin_size);
+        votes v = MATCH_SCENE_TRS_OPT(test_model.points, MODEL_LEN(test_model), master_hash, bin_size);
 
         // Call function to process votes and find winner
         process_votes_and_find_winner(v, category_names);
