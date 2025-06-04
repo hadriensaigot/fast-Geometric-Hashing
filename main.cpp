@@ -984,8 +984,8 @@ votes match_scene_TRS_opt2(std::vector<point>& scene_points, int m, hash_table& 
             }
         }
     }
-    return vote_counter;
-}
+    return vote_counter; 
+} 
 // This version uses the stage 3 optimizations 
 votes match_scene_TRS_opt3(std::vector<point>& scene_points, int m, hash_table& htable, double bin_size) {
     votes vote_counter;
