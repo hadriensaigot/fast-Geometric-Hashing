@@ -1,6 +1,6 @@
 ---
 title: Fast Geometric Hashing for 2D object recognition
-author: 
+author: Hadrien Saigot, Mohamed Sheikh Mohamud Ahmed, Maximilian Fricke, Ferdinand Nussbaum
 ---
 
 # Geometric Hashing for 2D object recognition
