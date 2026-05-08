@@ -1,3 +1,8 @@
+---
+title: Fast Geometric Hashing for 2D object recognition
+author: 
+---
+
 # Geometric Hashing for 2D object recognition
 
 ## Project Goal
